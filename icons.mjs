@@ -28,9 +28,14 @@ const ICONS = [
   [join(store, 'extensions/outfits/icon.png'), 'window-manager-com/me_menu_me_clothing.png', 'pink'],
   [join(store, 'extensions/furni-finder/icon.png'), 'window-manager-com/vault_earnings_icon_roombundle.png', 'orange'],
   [join(store, 'extensions/catalog-watch/icon.png'), 'window-manager-com/vault_earnings_icon_marketplace.png', 'blue'],
+  [join(store, 'extensions/wired-overview/icon.png'), 'window-manager-com/bottom_bar_wired_menu.png', 'navy'],
+  [join(store, 'extensions/trade-blocker/icon.png'), 'window-manager-com/extended_profile_block_icon.png', 'grey', 48, 2],
+  [join(store, 'extensions/market-average/icon.png'), 'room-object-visualization-lib/variablefx_icon_cash.png', 'green'],
+  [join(store, 'extensions/plant-care/icon.png'), 'room-object-visualization-lib/variablefx_icon_ranch_sapling.png', 'teal', 48, 2],
+  [join(store, 'extensions/packet-triggers/icon.png'), 'window-manager-com/prog_menu_daily_tasks.png', 'yellow'],
 ];
 
-const draw = (glyph, color, SIZE) => {
+const draw = (glyph, color, SIZE, scale = 1) => {
   const small = SIZE < 32;
   const mix = (hex, to, amount) => {
     const from = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
@@ -69,7 +74,7 @@ const draw = (glyph, color, SIZE) => {
     for (let x = 0; x < glyph.width; x++)
       if (data[(y * glyph.width + x) * 4 + 3] > 16) [left, top, right, bottom] = [Math.min(left, x), Math.min(top, y), Math.max(right, x), Math.max(bottom, y)];
   const [w, h] = [right - left + 1, bottom - top + 1];
-  const [x, y] = [Math.floor((SIZE - w) / 2), Math.floor((SIZE - h) / 2)];
+  const [x, y] = [Math.floor((SIZE - w * scale) / 2), Math.floor((SIZE - h * scale) / 2)];
   const shadow = document.createElement('canvas');
   shadow.width = w;
   shadow.height = h;
@@ -78,8 +83,9 @@ const draw = (glyph, color, SIZE) => {
   dark.globalCompositeOperation = 'source-in';
   dark.fillStyle = 'rgba(0,0,0,0.28)';
   dark.fillRect(0, 0, w, h);
-  paint.drawImage(shadow, x + 1, y + (small ? 1 : 2));
-  paint.drawImage(glyph, left, top, w, h, x, y, w, h);
+  paint.imageSmoothingEnabled = false;
+  paint.drawImage(shadow, x + 1, y + (small ? 1 : 2), w * scale, h * scale);
+  paint.drawImage(glyph, left, top, w, h, x, y, w * scale, h * scale);
   return canvas.toDataURL('image/png');
 };
 
@@ -96,14 +102,14 @@ const NAV = [
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const page = await browser.newPage();
 const made = [];
-for (const [target, glyph, color, size = 48] of process.argv.includes('--nav') ? NAV : ICONS) {
+for (const [target, glyph, color, size = 48, scale = 1] of process.argv.includes('--nav') ? NAV : ICONS) {
   const source = `data:image/png;base64,${readFileSync(join(assets, glyph)).toString('base64')}`;
-  const url = await page.evaluate(async ([source, color, size, code]) => {
+  const url = await page.evaluate(async ([source, color, size, scale, code]) => {
     const glyph = new Image();
     glyph.src = source;
     await glyph.decode();
-    return new Function('glyph', 'color', 'size', `return (${code})(glyph, color, size);`)(glyph, color, size);
-  }, [source, COLORS[color], size, draw.toString()]);
+    return new Function('glyph', 'color', 'size', 'scale', `return (${code})(glyph, color, size, scale);`)(glyph, color, size, scale);
+  }, [source, COLORS[color], size, scale, draw.toString()]);
   made.push([target, url]);
   if (!process.argv.includes('--preview')) writeFileSync(target, Buffer.from(url.split(',')[1], 'base64'));
 }
