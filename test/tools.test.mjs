@@ -1,0 +1,194 @@
+// The source system on a small made-up bundle: import, names, compile, the proof, patches' marks, and an update.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import vm from 'node:vm';
+import { writeHab } from '../lib/hab.mjs';
+import { annotate } from '../lib/annotate.mjs';
+import { pack, sameBundle, unpack } from '../lib/assets.mjs';
+import { assemble, compile } from '../lib/compile.mjs';
+import { ORDER } from '../lib/import.mjs';
+import { rewrite } from '../lib/names.mjs';
+import { importRelease, verifyTree } from '../lib/release.mjs';
+import { applyProposal } from '../lib/tree.mjs';
+import { update } from '../lib/update.mjs';
+import { sameProgram } from '../lib/verify.mjs';
+
+const HELPERS = 'var o=Object.defineProperty;var n=(a,e)=>o(a,"name",{value:e,configurable:!0});var H=(a,e)=>()=>(a&&(e=a(a=0)),e);'
+  + 'var U=(a,e)=>()=>(e||a((e={exports:{}}).exports,e),e.exports);';
+const bundle = ({ A = 'A', B = 'B', id1 = '_i00000000000001', id2 = '_i00000000000002', count = '_r00000000000001', bump = '_r00000000000002', base = '_r00000000000003', extra = '' } = {}) =>
+  `${HELPERS}var ${A}=class{static{n(this,"${id1}")}${count}=1;${bump}(e){return e?(this.${count}++,!0):!1}${extra}};`
+  + `var ${B}=class a extends ${A}{static{n(this,"${id2}")}static ${base}=5;run(){return this.${bump}(!0),a.${base}+this.${count}}};`
+  + `globalThis.result=new ${B}().run();\n/*! licence text */\n`;
+
+const scratch = (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'src-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
+const release = (dir, script, id = '1_test') => {
+  mkdirSync(join(dir, 'habbo-air'), { recursive: true });
+  mkdirSync(join(dir, 'generated'), { recursive: true });
+  writeFileSync(join(dir, 'habbo-air', 'HabboAirLauncher.app.js'), script);
+  writeFileSync(join(dir, 'habbo-air', 'index.html'), '<script type="module" src="./HabboAirLauncher.app.js"></script>');
+  writeFileSync(join(dir, 'release-manifest.json'), JSON.stringify({ releaseId: id }));
+  writeFileSync(join(dir, 'generated', 'habbo-texts.hab'), writeHab({ meta: { format: 'hab', version: 1, name: 'Texts', manifest: '<m/>' },
+    entries: [{ name: 'hello_txt', mimeType: 'text/plain', data: Buffer.from('hello\n') }, { name: 'dot_png', mimeType: 'image/png', data: Buffer.from([1, 2, 3]), params: { offset: '1,2' } }] }));
+  return dir;
+};
+const run = (script) => {
+  const context = vm.createContext({});
+  vm.runInContext(script.replace(/^export.*$/gm, ''), context);
+  return context.result;
+};
+const NAMES = { release: '1_test', classes: { A: { name: 'Counter', dir: 'game/util' }, B: { name: 'Runner' } }, members: { _r00000000000001: 'tally', _r00000000000002: 'bump' } };
+
+test('a release imports into readable files and compiles back to the same program', async (t) => {
+  const dir = scratch(t);
+  const vendor = release(join(dir, 'vendor'), bundle());
+  const report = await importRelease({ release: vendor, names: NAMES, out: join(dir, 'tree') });
+  assert.equal(report.named, 2);
+  const code = join(dir, 'tree', 'code');
+  assert.deepEqual(readFileSync(join(code, ORDER), 'utf8').trim().split('\n'), ['lib/runtime.js', 'game/util/Counter.js', 'unsorted/Runner.js']);
+  const counter = readFileSync(join(code, 'game/util/Counter.js'), 'utf8');
+  assert.match(counter, /var Counter = class \{/);
+  assert.match(counter, /tally = 1;/);
+  assert.match(counter, /return e \? \(this\.tally\+\+, true\) : false;/, '!0 and !1 read as true and false');
+  const runner = readFileSync(join(code, 'unsorted/Runner.js'), 'utf8');
+  assert.match(runner, /var Runner = class Runner extends Counter \{/);
+  assert.match(runner, /this\.bump\(true\);\n\s+return Runner\._r00000000000003 \+ this\.tally;/, 'a comma chain reads as statements; an unnamed member keeps its hash');
+  assert.deepEqual(verifyTree({ release: vendor, names: NAMES, tree: join(dir, 'tree') }), []);
+  const script = compile(code, NAMES, { release: 'openclient.9', date: '2026-01-01' });
+  assert.equal(run(script), run(bundle()));
+  assert.match(script, /tally/, 'the compiled script keeps the names of the source');
+  assert.equal(script.includes('_r00000000000001'), false);
+  assert.match(script, /\/\*! licence text\n\*\/\n$/);
+});
+
+test('the proof fails when a file changes what the program does', async (t) => {
+  const dir = scratch(t);
+  const vendor = release(join(dir, 'vendor'), bundle());
+  await importRelease({ release: vendor, names: NAMES, out: join(dir, 'tree') });
+  const file = join(dir, 'tree', 'code', 'game/util/Counter.js');
+  writeFileSync(file, readFileSync(file, 'utf8').replace('tally = 1;', 'tally = 2;'));
+  assert.equal(verifyTree({ release: vendor, names: NAMES, tree: join(dir, 'tree') }).length, 1);
+  assert.equal(sameProgram('var a=1;let b=a+1;', 'var x = 1;\nlet y = x + 1;'), null);
+  assert.notEqual(sameProgram('var a=1;let b=a+1;', 'var x = 1;\nlet y = x + 2;'), null);
+});
+
+test('the build values are filled in when compiling', (t) => {
+  const code = join(scratch(t), 'code');
+  mkdirSync(join(code, 'openclient'), { recursive: true });
+  writeFileSync(join(code, ORDER), 'openclient/own.js\n');
+  writeFileSync(join(code, 'licenses.txt'), 'none\n');
+  writeFileSync(join(code, 'openclient', 'own.js'), 'globalThis.result = [__OC_RELEASE__, __OC_BUILD_DATE__, __OC_PACKED__];\n');
+  assert.deepEqual([...run(compile(code, {}, { release: 'openclient.9', date: '2026-01-01' }))], ['openclient.9', '2026-01-01', false]);
+});
+
+test('a build keeps the names of the source; vendor names are only for the comparison', (t) => {
+  const code = join(scratch(t), 'code');
+  mkdirSync(join(code, 'openclient'), { recursive: true });
+  writeFileSync(join(code, ORDER), 'openclient/own.js\n');
+  writeFileSync(join(code, 'openclient', 'own.js'), 'globalThis.result = (o) => o.count + o.other;\n');
+  const names = { members: { _r00000000000001: 'count' } };
+  assert.match(assemble(code, names), /o\._r00000000000001 \+ o\.other/);
+  assert.match(assemble(code, names, { vendorNames: false }), /o\.count \+ o\.other/);
+});
+
+test('renames go by position: members, name strings and variables, never a text or a local of the same name', () => {
+  const members = new Map([['count', '_rX']]);
+  const out = rewrite('let count = a.count; f(g, "count"); h("count"); ({ count }); ({ count: 1 }); "count" in a; x["count"];', { members, strings: members });
+  assert.equal(out, 'let count = a._rX; f(g, "_rX"); h("count"); ({ _rX: count }); ({ _rX: 1 }); "_rX" in a; x["count"];');
+  assert.equal(rewrite('new Old(Old.x, { Old });', { variables: new Map([['Old', 'New']]) }), 'new New(New.x, { Old: New });');
+});
+
+test('a patch is marked around what it changed, and an earlier mark stays', () => {
+  const before = 'function f(r) {\n  let x = 1;\n  if (old(r))\n    throw new Error("bad");\n  return x;\n}\n';
+  const first = annotate(before, before.replace('old(r)', 'fresh(r)'), '001-a');
+  assert.equal(first, 'function f(r) {\n  let x = 1;\n  // patch 001-a\n  if (fresh(r))\n    throw new Error("bad");\n  // end patch 001-a\n  return x;\n}\n');
+  const second = annotate(first, before.replace('old(r)', 'fresh(r)').replace('  return x;', '  log(x);\n  return x;'), '002-b');
+  assert.match(second, /\/\/ end patch 001-a\n  \/\/ patch 002-b\n  log\(x\);\n  \/\/ end patch 002-b\n  return x;/);
+});
+
+test('an asset bundle unpacks into files and packs back with the same content', (t) => {
+  const dir = scratch(t);
+  const vendor = release(join(dir, 'vendor'), bundle());
+  const buffer = readFileSync(join(vendor, 'generated', 'habbo-texts.hab'));
+  unpack(buffer, join(dir, 'texts'));
+  assert.equal(readFileSync(join(dir, 'texts', 'hello.txt'), 'utf8'), 'hello\n');
+  assert.equal(readFileSync(join(dir, 'texts', 'manifest.xml'), 'utf8'), '<m/>');
+  assert.ok(existsSync(join(dir, 'texts', 'dot.png')));
+  assert.equal(sameBundle(buffer, join(dir, 'texts')), null);
+  assert.deepEqual(pack(join(dir, 'texts')), buffer);
+  writeFileSync(join(dir, 'texts', 'hello.txt'), 'changed\n');
+  assert.equal(sameBundle(buffer, join(dir, 'texts')), 'entry hello_txt');
+});
+
+test('new names are taken into a tree that already has changes', async (t) => {
+  const dir = scratch(t);
+  const vendor = release(join(dir, 'vendor'), bundle());
+  const tree = join(dir, 'tree');
+  const namesFile = join(dir, 'names.json');
+  writeFileSync(namesFile, JSON.stringify(NAMES));
+  await importRelease({ release: vendor, names: NAMES, out: tree });
+  const runner = join(tree, 'code', 'unsorted/Runner.js');
+  writeFileSync(runner, readFileSync(runner, 'utf8').replace('this.bump(true);', 'this.bump(true);\n    // patch 001-twice\n    this.bump(true);\n    // end patch 001-twice'));
+  const report = await applyProposal({ tree, namesFile, release: vendor, proposal: { classes: { B: { name: 'Game', package: 'com.sulake.habbo.game' } }, members: { _r00000000000003: 'BASE' } } });
+  assert.equal(report.members, 1);
+  const names = JSON.parse(readFileSync(namesFile, 'utf8'));
+  assert.equal(names.classes.B.name, 'Runner', 'a settled name stays');
+  assert.equal(names.classes.B.dir, 'game/game', 'a class without a folder takes the proposed one');
+  const moved = readFileSync(join(tree, 'code', 'game/game/Runner.js'), 'utf8');
+  assert.match(moved, /Runner\.BASE \+ this\.tally/);
+  assert.match(moved, /\/\/ patch 001-twice\n\s+this\.bump\(true\);/);
+  assert.equal(run(compile(join(tree, 'code'), names, { release: 'r', date: 'd' })), 8);
+});
+
+test('an update carries every name to the new build and merges the vendor changes with ours', async (t) => {
+  const dir = scratch(t);
+  const before = release(join(dir, 'old'), bundle());
+  const after = release(join(dir, 'new'), bundle({ A: 'q', B: 'z', id1: '_iaaaaaaaaaaaaa1', id2: '_iaaaaaaaaaaaaa2', count: '_rbbbbbbbbbbbbb1', bump: '_rbbbbbbbbbbbbb2', base: '_rbbbbbbbbbbbbb3',
+    extra: 'reset(){this._rbbbbbbbbbbbbb1=0}' }), '2_test');
+  const tree = join(dir, 'tree');
+  await importRelease({ release: before, names: NAMES, out: tree });
+  const runner = join(tree, 'code', 'unsorted/Runner.js');
+  writeFileSync(runner, readFileSync(runner, 'utf8').replace('this.bump(true);', 'this.bump(true);\n    // patch 001-twice\n    this.bump(true);\n    // end patch 001-twice'));
+  mkdirSync(join(tree, 'code', 'openclient'));
+  writeFileSync(join(tree, 'code', 'openclient', 'own.js'), 'globalThis.own = 1;\n');
+  writeFileSync(join(tree, 'code', ORDER), readFileSync(join(tree, 'code', ORDER), 'utf8').replace('unsorted/Runner.js', 'openclient/own.js\nunsorted/Runner.js'));
+  const result = await update({ tree, names: NAMES, oldRelease: before, newRelease: after, work: join(dir, 'work'), releaseId: '2_test' });
+  assert.deepEqual(result.report.conflicts, []);
+  assert.equal(result.names.classes.q.name, 'Counter');
+  assert.equal(result.names.members._rbbbbbbbbbbbbb1, 'tally');
+  assert.equal(result.names.members._rbbbbbbbbbbbbb3, '_r00000000000003', 'a member without a name keeps the token the tree already uses');
+  assert.match(readFileSync(join(tree, 'code', 'game/util/Counter.js'), 'utf8'), /reset\(\) \{\n\s+this\.tally = 0;/, 'the vendor change arrives under our names');
+  assert.match(readFileSync(runner, 'utf8'), /\/\/ patch 001-twice/, 'our change stays');
+  assert.deepEqual(readFileSync(join(tree, 'code', ORDER), 'utf8').trim().split('\n'), ['lib/runtime.js', 'game/util/Counter.js', 'openclient/own.js', 'unsorted/Runner.js']);
+  const script = compile(join(tree, 'code'), result.names, { release: 'r', date: 'd' });
+  assert.equal(run(script), 8, 'one more bump than the vendor program');
+  assert.match(script, /_r00000000000003/, 'a member without a name keeps what the source calls it');
+  assert.equal(script.includes('_rbbbbbbbbbbbbb3'), false);
+});
+
+test('a program the bundle carries as text gets a readable file of its own and compiles back to the same program', async (t) => {
+  const dir = scratch(t);
+  const worklet = 'var q=Object.defineProperty;var o=(r,a)=>q(r,"name",{value:a,configurable:!0});var h=class{static{o(this,"_i00000000000007")}_r00000000000001=1;run(a){return a?(this._r00000000000001++,!0):!1}};registerProcessor("x",h);';
+  const vendor = release(join(dir, 'vendor'), bundle({ extra: '' }).replace(/globalThis\.result=([^;]*);/, (_, value) => `var w=\`${worklet}\`;globalThis.result=${value};globalThis.worklet=w;`));
+  const names = { ...NAMES, ids: { _i00000000000007: 'Mixer' } };
+  const tree = join(dir, 'tree');
+  await importRelease({ release: vendor, names, out: tree });
+  const files = readFileSync(join(tree, 'code', ORDER), 'utf8').trim().split('\n');
+  const holder = files.find((f) => readFileSync(join(tree, 'code', f), 'utf8').includes('__OC_PROGRAM__'));
+  const program = readFileSync(join(tree, 'code', holder.replace(/\.js$/, '.worklet.js')), 'utf8');
+  assert.match(program, /var Mixer = class \{/);
+  assert.match(program, /o\(this, "Mixer"\);/);
+  assert.match(program, /this\.tally\+\+/, 'a member takes its name inside the program too');
+  assert.deepEqual(verifyTree({ release: vendor, names, tree }), []);
+  const built = compile(join(tree, 'code'), names, { release: 'r', date: 'd' });
+  assert.match(built, /registerProcessor\("x",/);
+  assert.match(built, /Mixer/);
+  assert.match(built, /tally/);
+  assert.equal(built.includes('_i00000000000007'), false);
+});
