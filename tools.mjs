@@ -53,7 +53,8 @@ const USAGE = `usage: node tools.mjs <command>     (works on the repository in O
   import <release> --out <dir>               a vendor release as an untouched source tree
   names <proposal.json>                      take proposed names into names.json and rename them in src/
   fetch [<site>…]                            unpack every new release the sites serve into vendor/<release>
-  protocol <release> [--via <r>,…]          write src/protocols/<release>.json: the ids, hello and key vendor/<release> speaks`;
+  protocol <release> [--via <r>,…]          write src/protocols/<release>.json: the ids, hello and key vendor/<release> speaks
+  protocols [<dir>]                          write <dir>/<n>.json for every release in vendor/ (default ../gamedata/protocols)`;
 
 if (command === 'verify') await verify();
 else if (command === 'patches') patches();
@@ -61,6 +62,7 @@ else if (command === 'update') await update();
 else if (command === 'import') await importTree();
 else if (command === 'names') await rename();
 else if (command === 'protocol') await protocol();
+else if (command === 'protocols') await protocols();
 else if (command === 'fetch') await fetchReleases();
 else fail(USAGE);
 
@@ -152,6 +154,26 @@ async function protocol() {
   const count = (kind) => Object.keys(result.protocol[kind]).length;
   console.log(`${file}: ${count('events')} events, ${count('composers')} composers, hello ${result.protocol.hello.type} with ${result.protocol.hello.capabilities.length} capabilities`);
   if (result.unnamed.length) console.log(`in ${releaseId}, without a name of this client (left out): ${result.unnamed.join(', ')}`);
+}
+
+async function protocols() {
+  const dir = resolve(operand ?? join(here, '..', 'gamedata', 'protocols'));
+  const { carryNames } = await import('./lib/update.mjs');
+  const { releaseProtocol } = await import('./lib/protocol.mjs');
+  const all = readdirSync(join(here, 'vendor')).filter((d) => existsSync(join(here, 'vendor', d, 'release-manifest.json'))).sort((a, b) => a - b);
+  mkdirSync(dir, { recursive: true });
+  let known = names();
+  let previous = vendor();
+  for (const id of all.filter((d) => Number(d) >= Number(release.active))) {
+    const target = vendor(id);
+    const releaseId = JSON.parse(readFileSync(join(target, 'release-manifest.json'), 'utf8')).releaseId;
+    if (id !== String(release.active)) known = carryNames({ names: known, oldRelease: previous, via: [], newRelease: target, releaseId });
+    previous = target;
+    const script = readFileSync(join(target, 'habbo-air', 'HabboAirLauncher.app.js'), 'utf8');
+    const result = releaseProtocol({ script, releaseId, names: known });
+    writeFileSync(join(dir, `${id}.json`), JSON.stringify(result.protocol, null, 1) + '\n');
+    console.log(`${id}: ${Object.keys(result.protocol.events).length} events, ${Object.keys(result.protocol.composers).length} composers${result.unnamed.length ? `, without a name here: ${result.unnamed.join(', ')}` : ''}`);
+  }
 }
 
 async function fetchReleases() {
