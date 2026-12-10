@@ -26,6 +26,8 @@ jobs:
           ssh-key: ${{ secrets.GAMEDATA_DEPLOY_KEY }}
           path: gamedata
       - run: node tools.mjs protocols gamedata/protocols
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
       - name: Publish
         working-directory: gamedata
         run: |
