@@ -54,7 +54,8 @@ const USAGE = `usage: node tools.mjs <command>     (works on the repository in O
   names <proposal.json>                      take proposed names into names.json and rename them in src/
   fetch [<site>…]                            unpack every new release the sites serve into vendor/<release>
   protocol <release> [--via <r>,…]          write src/protocols/<release>.json: the ids, hello and key vendor/<release> speaks
-  protocols [<dir>]                          write <dir>/<n>.json for every release in vendor/ (default ../gamedata/protocols)`;
+  protocols [<dir>]                          write <dir>/<n>.json for the active release and every release a hotel runs now
+                                             (default ../gamedata/protocols)`;
 
 if (command === 'verify') await verify();
 else if (command === 'patches') patches();
@@ -160,15 +161,14 @@ async function protocols() {
   const dir = resolve(operand ?? join(here, '..', 'gamedata', 'protocols'));
   const { carryNames } = await import('./lib/update.mjs');
   const { releaseProtocol } = await import('./lib/protocol.mjs');
-  const all = readdirSync(join(here, 'vendor')).filter((d) => existsSync(join(here, 'vendor', d, 'release-manifest.json'))).sort((a, b) => a - b);
+  const { liveReleases } = await import('./lib/fetch.mjs');
+  const live = new Set(Object.values(await liveReleases()).map((id) => id.split('_')[0]));
+  const wanted = [...new Set([String(release.active), ...live])].filter((id) => existsSync(join(here, 'vendor', id, 'release-manifest.json'))).sort((a, b) => a - b);
   mkdirSync(dir, { recursive: true });
-  let known = names();
-  let previous = vendor();
-  for (const id of all.filter((d) => Number(d) >= Number(release.active))) {
+  for (const id of wanted) {
     const target = vendor(id);
     const releaseId = JSON.parse(readFileSync(join(target, 'release-manifest.json'), 'utf8')).releaseId;
-    if (id !== String(release.active)) known = carryNames({ names: known, oldRelease: previous, via: [], newRelease: target, releaseId });
-    previous = target;
+    const known = id === String(release.active) ? names() : carryNames({ names: names(), oldRelease: vendor(), via: [], newRelease: target, releaseId });
     const script = readFileSync(join(target, 'habbo-air', 'HabboAirLauncher.app.js'), 'utf8');
     const result = releaseProtocol({ script, releaseId, names: known });
     writeFileSync(join(dir, `${id}.json`), JSON.stringify(result.protocol, null, 1) + '\n');

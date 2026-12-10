@@ -1,0 +1,35 @@
+name: protocols
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: protocols
+  cancel-in-progress: false
+
+jobs:
+  protocols:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node tools.mjs fetch
+      - uses: actions/checkout@v5
+        with:
+          repository: habbolab/gamedata
+          ssh-key: ${{ secrets.GAMEDATA_DEPLOY_KEY }}
+          path: gamedata
+      - run: node tools.mjs protocols gamedata/protocols
+      - name: Publish
+        working-directory: gamedata
+        run: |
+          git add protocols
+          git diff --cached --quiet && exit 0
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -q -m "Protocols $(date -u +%Y-%m-%d)"
+          git push
