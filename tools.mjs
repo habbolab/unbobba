@@ -54,7 +54,7 @@ const USAGE = `usage: node tools.mjs <command>     (works on the repository in O
   names <proposal.json>                      take proposed names into names.json and rename them in src/
   fetch [<site>…]                            unpack every new release the sites serve into vendor/<release>
   protocol <release> [--via <r>,…]          write src/protocols/<release>.json: the ids, hello and key vendor/<release> speaks
-  protocols [<dir>]                          write <dir>/<n>.json for the active release and every release a hotel runs now
+  protocols [<dir>]                          write <dir>/<n>.json for the active release, every release a hotel runs now and every one in vendor/
                                              (default ../gamedata/protocols)`;
 
 if (command === 'verify') await verify();
@@ -163,7 +163,8 @@ async function protocols() {
   const { releaseProtocol } = await import('./lib/protocol.mjs');
   const { liveReleases } = await import('./lib/fetch.mjs');
   const live = new Set(Object.values(await liveReleases()).map((id) => id.split('_')[0]));
-  const wanted = [...new Set([String(release.active), ...live])].filter((id) => existsSync(join(here, 'vendor', id, 'release-manifest.json'))).sort((a, b) => a - b);
+  const fetched = readdirSync(join(here, 'vendor')).filter((id) => /^\d+$/.test(id));
+  const wanted = [...new Set([String(release.active), ...live, ...fetched])].filter((id) => existsSync(join(here, 'vendor', id, 'habbo-air', 'HabboAirLauncher.app.js'))).sort((a, b) => a - b);
   mkdirSync(dir, { recursive: true });
   for (const id of wanted) {
     const target = vendor(id);
