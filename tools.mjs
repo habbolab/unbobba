@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { walk } from './lib/files.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = resolve(process.env.OC_REPO ?? join(here, '..', 'openclient'));
@@ -11,23 +11,9 @@ const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : u
 const releaseFile = join(here, 'state.json');
 const namesFile = join(here, 'names.json');
 const release = JSON.parse(readFileSync(releaseFile, 'utf8'));
-const BRAND = 'openclient';
-const lastBuild = release.name ?? `${BRAND}.0000.00.00.0`;
-const defaultOut = join(root, 'release', lastBuild);
-let name = lastBuild;
-const today = () => {
-  const now = new Date();
-  return process.env.OC_BUILD_DAY ?? [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('.');
-};
-const commit = () => {
-  const git = (...command) => spawnSync('git', ['-C', root, ...command], { encoding: 'utf8' });
-  const head = git('rev-parse', '--short', 'HEAD');
-  if (head.status !== 0 || !head.stdout.trim()) return '';
-  return `${head.stdout.trim()}${git('status', '--porcelain', '--', '.', ':(exclude)src/release.json').stdout.trim() ? '+' : ''}`;
-};
 const src = join(root, 'src');
 const work = join(here, '.data');
-const CLIENT_FORMAT = 1;
+const vendorRoot = process.env.OC_VENDOR ?? join(here, 'vendor');
 const PARTS = ['code', 'assets', 'include'];
 
 const fail = (message) => {
@@ -36,11 +22,10 @@ const fail = (message) => {
 };
 const names = () => JSON.parse(readFileSync(namesFile, 'utf8'));
 const vendor = (id = release.active) => {
-  const dir = join(process.env.OC_VENDOR ?? join(here, 'vendor'), String(id));
+  const dir = join(vendorRoot, String(id));
   if (!existsSync(dir)) fail(`${dir} missing: unpack the vendor release there first`);
   return dir;
 };
-const walk = (dir) => (existsSync(dir) ? readdirSync(dir).flatMap((f) => (statSync(join(dir, f)).isDirectory() ? walk(join(dir, f)).map((x) => join(f, x)) : [f])) : []);
 
 const WITH_VALUE = ['--out', '--names', '--with', '--without', '--via', '--protocol', '--gamedata'];
 const command = args.find((a, i) => !a.startsWith('--') && !WITH_VALUE.includes(args[i - 1]));
@@ -66,7 +51,6 @@ else if (command === 'protocol') await protocol();
 else if (command === 'protocols') await protocols();
 else if (command === 'fetch') await fetchReleases();
 else fail(USAGE);
-
 
 async function verify() {
   const { importRelease, verifyTree } = await import('./lib/release.mjs');
@@ -113,7 +97,7 @@ async function update() {
   const theirPage = (dir) => (existsSync(join(dir, 'habbo-air', 'index.html')) ? readFileSync(join(dir, 'habbo-air', 'index.html'), 'utf8') : '');
   if (theirPage(vendor()) !== theirPage(target)) console.log('note: the vendor changed its start page; see whether src/index.html must follow');
   for (const conflict of conflicts) console.log(`CONFLICT ${conflict}`);
-  console.log(conflicts.length ? `${conflicts.length} to settle by hand, then: node tools.mjs build` : 'no conflicts; next: node tools.mjs verify && node tools.mjs build');
+  console.log(conflicts.length ? `${conflicts.length} to settle by hand, then in ${root}: node openclient.mjs build` : `no conflicts; next: node tools.mjs verify, then in ${root}: node openclient.mjs build`);
 }
 
 async function importTree() {
@@ -124,17 +108,12 @@ async function importTree() {
   console.log(await importRelease({ release: vendor(operand), names: given, out: resolve(out) }));
 }
 
-
 async function rename() {
   if (!operand) fail(USAGE);
   const { applyProposal } = await import('./lib/tree.mjs');
   const report = await applyProposal({ tree: src, namesFile, proposal: JSON.parse(readFileSync(operand, 'utf8')), release: vendor() });
   console.log(`${report.classes} classes and ${report.members} members named; ${report.moved} files moved, ${report.files} files changed`);
 }
-
-
-
-
 
 async function protocol() {
   if (!operand) fail('usage: node tools.mjs protocol <release> [--via <r>,<r>,…], the release unpacked in vendor/<release>');
@@ -163,8 +142,8 @@ async function protocols() {
   const { releaseProtocol } = await import('./lib/protocol.mjs');
   const { liveReleases } = await import('./lib/fetch.mjs');
   const live = new Set(Object.values(await liveReleases()).map((id) => id.split('_')[0]));
-  const fetched = readdirSync(join(here, 'vendor')).filter((id) => /^\d+$/.test(id));
-  const wanted = [...new Set([String(release.active), ...live, ...fetched])].filter((id) => existsSync(join(here, 'vendor', id, 'habbo-air', 'HabboAirLauncher.app.js'))).sort((a, b) => a - b);
+  const fetched = (existsSync(vendorRoot) ? readdirSync(vendorRoot) : []).filter((id) => /^\d+$/.test(id));
+  const wanted = [...new Set([String(release.active), ...live, ...fetched])].filter((id) => existsSync(join(vendorRoot, id, 'habbo-air', 'HabboAirLauncher.app.js'))).sort((a, b) => a - b);
   mkdirSync(dir, { recursive: true });
   for (const id of wanted) {
     const target = vendor(id);
@@ -180,7 +159,6 @@ async function protocols() {
 async function fetchReleases() {
   const { fetchReleases: run } = await import('./lib/fetch.mjs');
   const sites = args.filter((a, i) => !a.startsWith('--') && !WITH_VALUE.includes(args[i - 1])).slice(1);
-  const into = process.env.OC_VENDOR ?? join(here, 'vendor');
-  const found = await run({ into, sites: sites.length ? sites : undefined, log: console.log });
-  console.log(`${into}: ${found.join(', ')}`);
+  const found = await run({ into: vendorRoot, sites: sites.length ? sites : undefined, log: console.log });
+  console.log(`${vendorRoot}: ${found.join(', ')}`);
 }

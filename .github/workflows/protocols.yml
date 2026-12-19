@@ -2,7 +2,7 @@ name: protocols
 
 on:
   schedule:
-    - cron: "23 5 * * *"
+    - cron: "47 */4 * * *"
   workflow_dispatch:
 
 concurrency:
@@ -19,6 +19,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm test
       - run: node tools.mjs fetch
       - uses: actions/checkout@v5
         with:
