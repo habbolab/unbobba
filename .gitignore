@@ -1,10 +1,4 @@
 node_modules/
 .DS_Store
 .data/
-vendor/*
-!vendor/134/
-vendor/134/*
-!vendor/134/release-manifest.json
-!vendor/134/habbo-air/
-vendor/134/habbo-air/*
-!vendor/134/habbo-air/HabboAirLauncher.app.js
+vendor/

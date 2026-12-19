@@ -1,15 +1,18 @@
 // The source system on a small made-up bundle: import, names, compile, the proof, patches' marks, and an update.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { writeHab } from '../lib/hab.mjs';
 import { alignUnits, likeness, shapeOf, tokenize } from '../lib/align.mjs';
 import { annotate } from '../lib/annotate.mjs';
 import { pack, sameBundle, unpack } from '../lib/assets.mjs';
 import { assemble, compile } from '../lib/compile.mjs';
+import { walk } from '../lib/files.mjs';
 import { ORDER } from '../lib/import.mjs';
 import { rewrite } from '../lib/names.mjs';
 import { importRelease, verifyTree } from '../lib/release.mjs';
@@ -257,4 +260,62 @@ test('a program the bundle carries as text gets a readable file of its own and c
   assert.match(built, /Mixer/);
   assert.match(built, /tally/);
   assert.equal(built.includes('_i00000000000007'), false);
+});
+
+const tools = fileURLToPath(new URL('..', import.meta.url));
+const git = (cwd, ...args) => spawnSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@localhost', ...args], { cwd, encoding: 'utf8' });
+const snapshot = (dir, files) => Object.fromEntries(files.map((f) => [f, readFileSync(join(dir, f)).toString('base64')]));
+
+async function updateCommand(t) {
+  const dir = scratch(t);
+  const [here, repo, vendor] = [join(dir, 'tools'), join(dir, 'oc'), join(dir, 'vendor')];
+  mkdirSync(here);
+  copyFileSync(join(tools, 'tools.mjs'), join(here, 'tools.mjs'));
+  for (const link of ['lib', 'node_modules']) symlinkSync(join(tools, link), join(here, link));
+  writeFileSync(join(here, '.gitignore'), 'lib\nnode_modules\n.data/\n');
+  writeFileSync(join(here, 'state.json'), JSON.stringify({ active: '1', source: 'old', sha256: 'aa' }));
+  writeFileSync(join(here, 'names.json'), JSON.stringify(NAMES));
+  const before = release(join(vendor, '1'), bundle());
+  release(join(vendor, '2'), bundle({ ...NEW, extra: 'reset(){this._rbbbbbbbbbbbbb1=0}' }), '2_test');
+  await importRelease({ release: before, names: NAMES, out: join(repo, 'src') });
+  for (const cwd of [here, repo]) {
+    git(cwd, 'init', '-q');
+    git(cwd, 'add', '.');
+    git(cwd, 'commit', '-qm', 'start');
+  }
+  const env = { ...process.env, OC_REPO: repo, OC_VENDOR: vendor };
+  const run = (...args) => spawnSync(process.execPath, [join(here, 'tools.mjs'), 'update', ...args], { encoding: 'utf8', env });
+  const files = () => [...walk(join(repo, 'src')).map((f) => join('..', 'oc', 'src', f)), 'names.json', 'state.json'];
+  return { here, repo, vendor, run, files };
+}
+
+test('update refuses a tree with uncommitted changes unless forced, and a dry run changes nothing', async (t) => {
+  const { here, repo, run, files } = await updateCommand(t);
+  const counter = join(repo, 'src', 'code', 'game/util/Counter.js');
+  writeFileSync(counter, readFileSync(counter, 'utf8') + '// ours\n');
+  const refused = run('2');
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /commit first[\s\S]*src\/code\/game\/util\/Counter\.js/);
+  const kept = snapshot(here, files());
+  const dry = run('2', '--dry-run');
+  assert.equal(dry.status, 0, dry.stderr);
+  assert.match(dry.stdout, /dry run: the merged tree is in/);
+  assert.deepEqual(snapshot(here, files()), kept);
+  assert.match(readFileSync(join(here, '.data', 'dry-run', 'code', 'game/util/Counter.js'), 'utf8'), /reset\(\)/);
+  const forced = run('2', '--force');
+  assert.equal(forced.status, 0, forced.stderr);
+  assert.match(readFileSync(counter, 'utf8'), /reset\(\)[\s\S]*\/\/ ours/);
+});
+
+test('update points state.json at the new release and its pinned source, or at no source when it has none', async (t) => {
+  const { here, vendor, run } = await updateCommand(t);
+  const state = () => JSON.parse(readFileSync(join(here, 'state.json'), 'utf8'));
+  const result = run('2');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(state(), { active: '2' });
+  assert.match(result.stdout, /has no native-release\.json/);
+  git(here, 'checkout', '-q', '--', 'state.json', 'names.json');
+  writeFileSync(join(vendor, '2', 'native-release.json'), JSON.stringify({ releaseId: '2_test', source: 'https://cdn/2/native-release.json', clientAsar: { sha256: 'bb' } }));
+  assert.equal(run('2', '--force').status, 0);
+  assert.deepEqual(state(), { active: '2', source: 'https://cdn/2/native-release.json', sha256: 'bb' });
 });
