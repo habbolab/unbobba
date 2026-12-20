@@ -256,6 +256,14 @@ test('stored local names come off and go back on when they trade places or name 
   assert.equal((await applyStored(named.text, entries, 'vendor')).text, (await applyStored(vendor, {})).text);
 });
 
+test('two locals of one name in one function are told apart by the line they are declared on', async () => {
+  const { analyze, resolve } = await import('../lib/localnames.mjs');
+  const analysis = analyze('var A = class {\n  f(w) {\n    if (w) {\n      let a = w.x;\n      return a;\n    }\n    let a = w.y;\n    return a;\n  }\n};');
+  assert.equal(resolve(analysis, [{ function: 'A.f', old: 'a', new: 'x' }]).rejected.length, 1);
+  const { wanted } = resolve(analysis, [{ function: 'A.f', line: 4, old: 'a', new: 'first' }, { function: 'A.f', line: 7, old: 'a', new: 'second' }]);
+  assert.deepEqual([...wanted.values()], ['first', 'second']);
+});
+
 test('names carried through releases in between keep none of their hashes', async (t) => {
   const dir = scratch(t);
   const added = (script, id, member) => script.replace('globalThis.result', `var C=class{static{n(this,"${id}")}${member}=2};globalThis.result`);
