@@ -234,6 +234,28 @@ test('a local name that would capture or clash is refused', async () => {
   assert.equal(reason(r, 'value'), null);
 });
 
+test('a window looked up by name is named after it, and a renamed local keeps one stored name', async () => {
+  const { analyze, propose, record } = await import('../lib/localnames.mjs');
+  const code = 'var A = class { f(w) { let e = w.findChildByName("caption_txt"); let childByName2 = w.findChildByName("ok_btn"); let h = w.findChildByName(n); return [e, childByName2, h]; } };';
+  const analysis = analyze(code);
+  const { wanted } = propose(analysis, { as3: {} });
+  assert.deepEqual([...wanted].map(([b, n]) => `${b.identifier.name}:${n}`), ['e:captionText', 'childByName2:okButton', 'h:childByName']);
+  const store = { 'A.f': { '2:t': 'childByName2' } };
+  record({ 'A.js': store }, 'A.js', analysis, new Map([[analysis.locals[2].binding, 'okButton']]));
+  assert.deepEqual(store, { 'A.f': { '2:t': 'okButton' } });
+});
+
+test('stored local names come off and go back on when they trade places or name a function kept in a local', async () => {
+  const { applyStored } = await import('../lib/localnames.mjs');
+  const vendor = 'var M = class { f(t, a) { let pe = function (e) { return e + t; }; return pe(a); } };';
+  const entries = { 'M.f': { '0:t': 'a', '1:a': 'b', '2:pe': 'toBytes' }, 'M.f/pe': { '0:e': 'value' } };
+  const named = await applyStored(vendor, entries);
+  assert.match(named.text, /f\(a, b\)/);
+  assert.match(named.text, /toBytes = function \(value\)/);
+  assert.deepEqual((await applyStored(named.text, entries)).stale, []);
+  assert.equal((await applyStored(named.text, entries, 'vendor')).text, (await applyStored(vendor, {})).text);
+});
+
 test('names carried through releases in between keep none of their hashes', async (t) => {
   const dir = scratch(t);
   const added = (script, id, member) => script.replace('globalThis.result', `var C=class{static{n(this,"${id}")}${member}=2};globalThis.result`);
