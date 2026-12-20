@@ -198,6 +198,42 @@ test('locals the tree calls otherwise than the import do not make a conflict', a
   assert.equal(run(compile(join(tree, 'code'), result.names, { release: 'r', date: 'd' })), 8);
 });
 
+test('local names are taken off for the merge and put back by their key after it', async (t) => {
+  const { applyStored } = await import('../lib/localnames.mjs');
+  const dir = scratch(t);
+  const extra = 'one(e){return e+1}two(e){return e+2}three(e){return e+3}four(e){return e+4}';
+  const before = release(join(dir, 'old'), bundle({ extra }));
+  const after = release(join(dir, 'new'), bundle({ ...NEW, extra }).replace('++', '+=2'), '2_test');
+  const tree = join(dir, 'tree');
+  await importRelease({ release: before, names: NAMES, out: tree });
+  const counter = join(tree, 'code', 'game/util/Counter.js');
+  const locals = { 'game/util/Counter.js': { 'Counter.one': { '0:e': 'amount' }, 'Counter.bump': { '0:e': 'step' } } };
+  const named = await applyStored(readFileSync(counter, 'utf8'), locals['game/util/Counter.js']);
+  assert.equal(named.renamed, 2);
+  writeFileSync(counter, named.text);
+  assert.equal((await applyStored(named.text, locals['game/util/Counter.js'])).text, named.text, 'applying again changes nothing');
+  const result = await update({ tree, names: { ...NAMES, locals }, oldRelease: before, newRelease: after, work: join(dir, 'work'), releaseId: '2_test' });
+  assert.deepEqual(result.report.conflicts, []);
+  const merged = readFileSync(counter, 'utf8');
+  assert.match(merged, /this\.tally \+= 2/);
+  assert.match(merged, /one\(amount\) \{\n\s+return amount \+ 1;/);
+  assert.match(merged, /bump\(step\)/);
+  assert.deepEqual(result.names.locals, locals);
+  assert.equal(run(compile(join(tree, 'code'), result.names, { release: 'r', date: 'd' })), 8);
+});
+
+test('a local name that would capture or clash is refused', async () => {
+  const { analyze, plan } = await import('../lib/localnames.mjs');
+  const analysis = analyze('var A = class { f(e, t) { let r = g(e); return (s) => r + t + s; } };');
+  const [e, t, r, s] = analysis.locals.map((l) => l.binding);
+  const reason = (binding, name) => plan(analysis, new Map([[binding, name]])).rejected[0]?.reason ?? null;
+  assert.equal(reason(e, 'g'), 'g is a global used in this file');
+  assert.equal(reason(t, 'r'), 'clashes with r in scope');
+  assert.equal(reason(s, 'r'), 'would capture the outer r');
+  assert.equal(reason(e, 'class'), 'a reserved word');
+  assert.equal(reason(r, 'value'), null);
+});
+
 test('names carried through releases in between keep none of their hashes', async (t) => {
   const dir = scratch(t);
   const added = (script, id, member) => script.replace('globalThis.result', `var C=class{static{n(this,"${id}")}${member}=2};globalThis.result`);

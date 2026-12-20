@@ -47,6 +47,7 @@ The tools work on an openclient checkout next to this one (`../openclient`). Two
 | `members` | a hashed member name `_r…` | `"_r0003c7e81d7275": "hasBlockingWindow"` |
 | `ids` | a hashed class id `_i…` | `"_i001783fa47ae08": "SubmitRoomToCompetitionMessageComposer"` |
 | `privates` | the `#private` fields of a class | `"Ict": {"e": "socketDataListeners"}` |
+| `locals` | local variables, by file, enclosing function and `<position>:<vendor name>` | `"game/x/Y.js": {"Y.parse": {"0:e": "wrapper"}}` |
 
 ## Commands
 
@@ -57,6 +58,7 @@ The tools work on an openclient checkout next to this one (`../openclient`). Two
 | `node tools.mjs update <n> [--via <a>,<b>] [--dry-run] [--force]` | moves `src/`, `names.json` and `state.json` to release `<n>` |
 | `node tools.mjs import <n> --out <dir> [--names <file>]` | writes release `<n>` as an untouched source tree |
 | `node tools.mjs names <proposal.json>` | takes proposed names into `names.json` and renames them in `src/` |
+| `node tools.mjs locals <path>… [--as3 <dir>] [--store <f>] [--stats] [--take <f>]` | names local variables in `src/code/<path>` from the code, keeps them in `names.json` (or `<f>`); `--take` takes proposed names `[{file, function or line, old, new}]` and refuses unsafe ones with the reason |
 | `node tools.mjs fetch [<site>…]` | unpacks the release `state.json` pins, then every new release the sites serve |
 | `node tools.mjs protocol <n> [--via <a>,<b>]` | writes `src/protocols/<n>.json` for release `<n>` |
 | `node tools.mjs protocols [<dir>]` | writes `<dir>/<n>.json` for the active release, every release a hotel runs and every release in `vendor/` |
