@@ -264,6 +264,16 @@ test('two locals of one name in one function are told apart by the line they are
   assert.deepEqual([...wanted.values()], ['first', 'second']);
 });
 
+test('a conflict that is only a patch next to changed vendor lines settles itself', async () => {
+  const { settlePatchEdges } = await import('../lib/update.mjs');
+  const hunk = (ours) => `a\n<<<<<<< ours\n${ours}||||||| old release\nx1\nx2\n=======\ny1\ny2\n>>>>>>> new release\nb\n`;
+  const patch = (id) => `// patch ${id}\np\n// end patch ${id}\n`;
+  assert.deepEqual(settlePatchEdges(hunk(`x1\nx2\n${patch('001-a')}`)), { text: `a\ny1\ny2\n${patch('001-a')}b\n`, settled: 1 });
+  assert.equal(settlePatchEdges(hunk(`${patch('001-a')}x1\nx2\n${patch('002-b')}`)).text, `a\n${patch('001-a')}y1\ny2\n${patch('002-b')}b\n`);
+  assert.equal(settlePatchEdges(hunk(`x1\n${patch('001-a')}x2\n`)).settled, 0, 'a patch inside the changed lines stays a conflict');
+  assert.equal(settlePatchEdges(hunk(`x1\nx3\n${patch('001-a')}`)).settled, 0, 'a change here outside a patch stays a conflict');
+});
+
 test('names carried through releases in between keep none of their hashes', async (t) => {
   const dir = scratch(t);
   const added = (script, id, member) => script.replace('globalThis.result', `var C=class{static{n(this,"${id}")}${member}=2};globalThis.result`);
