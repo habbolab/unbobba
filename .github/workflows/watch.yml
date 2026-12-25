@@ -1,0 +1,39 @@
+name: watch
+
+on:
+  schedule:
+    - cron: '7 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: watch
+  cancel-in-progress: true
+
+permissions:
+  actions: write
+  contents: read
+  pull-requests: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - id: look
+        run: node lib/watch.mjs | tee -a "$GITHUB_OUTPUT"
+      - name: Start what is needed, and try again after four hours when it failed
+        env:
+          PROTOCOLS: ${{ steps.look.outputs.protocols }}
+          RELEASE: ${{ vars.AUTO_UPDATE == 'true' && steps.look.outputs.release || '' }}
+        run: |
+          start() {
+            since=$(date -u -d '4 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+            tried=$(gh run list -w "$1.yml" --created ">=$since" -L 50 --json displayTitle --jq '.[].displayTitle')
+            if grep -qxF "$1 $2" <<< "$tried"; then echo "$1 $2 was started already"; return; fi
+            gh workflow run "$1.yml" -f release="$2"
+          }
+          [ -z "$PROTOCOLS" ] || start protocols "$PROTOCOLS"
+          [ -z "$RELEASE" ] || [ -n "$(gh pr list --head "habbo-$RELEASE" --state all --json number --jq '.[].number')" ] || start update "$RELEASE"

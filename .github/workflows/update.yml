@@ -1,8 +1,7 @@
 name: update
+run-name: update ${{ inputs.release }}
 
 on:
-  schedule:
-    - cron: '17 */4 * * *'
   workflow_dispatch:
     inputs:
       release:
@@ -22,7 +21,6 @@ defaults:
 
 jobs:
   update:
-    if: github.event_name == 'workflow_dispatch' || vars.AUTO_UPDATE == 'true'
     runs-on: ubuntu-latest
     env:
       OC_REPO: ${{ github.workspace }}/openclient

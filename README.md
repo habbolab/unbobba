@@ -108,7 +108,8 @@ moves when names are taken, so put all names for a file in one proposal.
 
 ## A new Habbo release
 
-Every four hours the `update` workflow looks at the sandbox and the hotels. The sandbox gets a release first;
+Every hour the `watch` workflow looks at the sandbox and the hotels. It starts `protocols` for a build gamedata has no
+protocol of, and `update` for a build newer than `state.json`. The sandbox gets a release first;
 openclient speaks each hotel's own release with a protocol file, so it can be ahead of them. For a new build it opens a
 pull request here and one in openclient, both from the branch `habbo-<release id>`. The one here lists what changed,
 what to look at and, when nothing has to be settled, how much has no name yet. Its checks start with the first push to
@@ -156,11 +157,12 @@ were skipped, fetch those too and name them with `--via`: names carry better one
 
 ## Workflows
 
-| Workflow    | When                                                                    | What it does                                                                |
-| ----------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `check`     | every push and pull request                                             | formatting and tests                                                        |
-| `update`    | every four hours when the variable `AUTO_UPDATE` is `true`, and by hand | the pull requests described above; needs the secret `OPENCLIENT_DEPLOY_KEY` |
-| `protocols` | every four hours, and by hand                                           | protocol files into gamedata; needs the secret `GAMEDATA_DEPLOY_KEY`        |
+| Workflow    | When                           | What it does                                                                                                   |
+| ----------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `check`     | every push and pull request    | formatting and tests                                                                                           |
+| `watch`     | every hour                     | starts the two below when a site serves something new; `update` only when the variable `AUTO_UPDATE` is `true` |
+| `protocols` | started by `watch`, or by hand | protocol files into gamedata; needs the secret `GAMEDATA_DEPLOY_KEY`                                           |
+| `update`    | started by `watch`, or by hand | the pull requests described above; needs the secret `OPENCLIENT_DEPLOY_KEY`                                    |
 
 ## License
 

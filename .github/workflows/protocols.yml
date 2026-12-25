@@ -1,9 +1,11 @@
 name: protocols
+run-name: protocols ${{ inputs.release }}
 
 on:
-  schedule:
-    - cron: '47 */4 * * *'
   workflow_dispatch:
+    inputs:
+      release:
+        description: What it is run for; it always writes every release the sites serve
 
 concurrency:
   group: protocols
