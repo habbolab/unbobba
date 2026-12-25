@@ -6,8 +6,8 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: A release number, or public for the one www.habbo.com runs
-        default: public
+        description: A release number, or latest for the newest any site serves
+        default: latest
       push:
         description: Push the result
         type: boolean
@@ -51,7 +51,7 @@ jobs:
       - name: Update
         id: update
         env:
-          RELEASE: ${{ inputs.release || 'public' }}
+          RELEASE: ${{ inputs.release || 'latest' }}
         run: |
           node tools.mjs update "$RELEASE" | tee -a "$GITHUB_STEP_SUMMARY"
           git diff --quiet state.json || echo "changed=true" >> "$GITHUB_OUTPUT"
