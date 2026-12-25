@@ -9,9 +9,8 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { writeHab } from '../lib/hab.mjs';
 import { alignUnits, likeness, shapeOf, tokenize } from '../lib/align.mjs';
-import { annotate } from '../lib/annotate.mjs';
 import { pack, sameBundle, unpack } from '../lib/assets.mjs';
-import { assemble, compile } from '../lib/compile.mjs';
+import { assemble } from '../lib/compile.mjs';
 import { walk } from '../lib/files.mjs';
 import { ORDER } from '../lib/import.mjs';
 import { rewrite } from '../lib/names.mjs';
@@ -64,11 +63,8 @@ test('a release imports into readable files and compiles back to the same progra
   assert.match(runner, /var Runner = class Runner extends Counter \{/);
   assert.match(runner, /this\.bump\(true\);\n\s+return Runner\._r00000000000003 \+ this\.tally;/, 'a comma chain reads as statements; an unnamed member keeps its hash');
   assert.deepEqual(verifyTree({ release: vendor, names: NAMES, tree: join(dir, 'tree') }), []);
-  const script = compile(code, NAMES, { release: 'openclient.9', date: '2026-01-01' });
+  const script = assemble(code, NAMES);
   assert.equal(run(script), run(bundle()));
-  assert.match(script, /tally/, 'the compiled script keeps the names of the source');
-  assert.equal(script.includes('_r00000000000001'), false);
-  assert.match(script, /\/\*! licence text\n\*\/\n$/);
 });
 
 test('the proof fails when a file changes what the program does', async (t) => {
@@ -82,23 +78,13 @@ test('the proof fails when a file changes what the program does', async (t) => {
   assert.notEqual(sameProgram('var a=1;let b=a+1;', 'var x = 1;\nlet y = x + 2;'), null);
 });
 
-test('the build values are filled in when compiling', (t) => {
-  const code = join(scratch(t), 'code');
-  mkdirSync(join(code, 'openclient'), { recursive: true });
-  writeFileSync(join(code, ORDER), 'openclient/own.js\n');
-  writeFileSync(join(code, 'licenses.txt'), 'none\n');
-  writeFileSync(join(code, 'openclient', 'own.js'), 'globalThis.result = [__OC_RELEASE__, __OC_BUILD_DATE__, __OC_PACKED__];\n');
-  assert.deepEqual([...run(compile(code, {}, { release: 'openclient.9', date: '2026-01-01' }))], ['openclient.9', '2026-01-01', false]);
-});
-
-test('a build keeps the names of the source; vendor names are only for the comparison', (t) => {
+test('the comparison puts the vendor names back', (t) => {
   const code = join(scratch(t), 'code');
   mkdirSync(join(code, 'openclient'), { recursive: true });
   writeFileSync(join(code, ORDER), 'openclient/own.js\n');
   writeFileSync(join(code, 'openclient', 'own.js'), 'globalThis.result = (o) => o.count + o.other;\n');
   const names = { members: { _r00000000000001: 'count' } };
   assert.match(assemble(code, names), /o\._r00000000000001 \+ o\.other/);
-  assert.match(assemble(code, names, { vendorNames: false }), /o\.count \+ o\.other/);
 });
 
 test('renames go by position: members, name strings and variables, never a text or a local of the same name', () => {
@@ -106,14 +92,6 @@ test('renames go by position: members, name strings and variables, never a text 
   const out = rewrite('let count = a.count; f(g, "count"); h("count"); ({ count }); ({ count: 1 }); "count" in a; x["count"];', { members, strings: members });
   assert.equal(out, 'let count = a._rX; f(g, "_rX"); h("count"); ({ _rX: count }); ({ _rX: 1 }); "_rX" in a; x["count"];');
   assert.equal(rewrite('new Old(Old.x, { Old });', { variables: new Map([['Old', 'New']]) }), 'new New(New.x, { Old: New });');
-});
-
-test('a patch is marked around what it changed, and an earlier mark stays', () => {
-  const before = 'function f(r) {\n  let x = 1;\n  if (old(r))\n    throw new Error("bad");\n  return x;\n}\n';
-  const first = annotate(before, before.replace('old(r)', 'fresh(r)'), '001-a');
-  assert.equal(first, 'function f(r) {\n  let x = 1;\n  // patch 001-a\n  if (fresh(r))\n    throw new Error("bad");\n  // end patch 001-a\n  return x;\n}\n');
-  const second = annotate(first, before.replace('old(r)', 'fresh(r)').replace('  return x;', '  log(x);\n  return x;'), '002-b');
-  assert.match(second, /\/\/ end patch 001-a\n  \/\/ patch 002-b\n  log\(x\);\n  \/\/ end patch 002-b\n  return x;/);
 });
 
 test('an asset bundle unpacks into files and packs back with the same content', (t) => {
@@ -147,7 +125,7 @@ test('new names are taken into a tree that already has changes', async (t) => {
   const moved = readFileSync(join(tree, 'code', 'game/game/Runner.js'), 'utf8');
   assert.match(moved, /Runner\.BASE \+ this\.tally/);
   assert.match(moved, /\/\/ patch 001-twice\n\s+this\.bump\(true\);/);
-  assert.equal(run(compile(join(tree, 'code'), names, { release: 'r', date: 'd' })), 8);
+  assert.equal(run(assemble(join(tree, 'code'), names)), 8);
 });
 
 test('an update carries every name to the new build and merges the vendor changes with ours', async (t) => {
@@ -170,10 +148,8 @@ test('an update carries every name to the new build and merges the vendor change
   assert.match(readFileSync(join(tree, 'code', 'game/util/Counter.js'), 'utf8'), /reset\(\) \{\n\s+this\.tally = 0;/, 'the vendor change arrives under our names');
   assert.match(readFileSync(runner, 'utf8'), /\/\/ patch 001-twice/, 'our change stays');
   assert.deepEqual(readFileSync(join(tree, 'code', ORDER), 'utf8').trim().split('\n'), ['lib/runtime.js', 'game/util/Counter.js', 'openclient/own.js', 'unsorted/Runner.js']);
-  const script = compile(join(tree, 'code'), result.names, { release: 'r', date: 'd' });
-  assert.equal(run(script), 8, 'one more bump than the vendor program');
-  assert.match(script, /_r00000000000003/, 'a member without a name keeps what the source calls it');
-  assert.equal(script.includes('_rbbbbbbbbbbbbb3'), false);
+  assert.equal(run(assemble(join(tree, 'code'), result.names)), 8, 'one more bump than the vendor program');
+  assert.match(readFileSync(runner, 'utf8'), /static _r00000000000003 = 5/, 'a member without a name keeps what the source calls it');
 });
 
 const NEW = { A: 'q', B: 'z', id1: '_iaaaaaaaaaaaaa1', id2: '_iaaaaaaaaaaaaa2', count: '_rbbbbbbbbbbbbb1', bump: '_rbbbbbbbbbbbbb2', base: '_rbbbbbbbbbbbbb3' };
@@ -195,11 +171,11 @@ test('locals the tree calls otherwise than the import do not make a conflict', a
   const merged = readFileSync(counter, 'utf8');
   assert.match(merged, /this\.tally \+= 2/, 'the vendor change arrives');
   assert.match(merged, /five\(t\) \{\n\s+return t \+ 5;/, 'our change stays');
-  assert.equal(run(compile(join(tree, 'code'), result.names, { release: 'r', date: 'd' })), 8);
+  assert.equal(run(assemble(join(tree, 'code'), result.names)), 8);
 });
 
 test('local names are taken off for the merge and put back by their key after it', async (t) => {
-  const { applyStored } = await import('../lib/localnames.mjs');
+  const { applyStored } = await import('../lib/locals.mjs');
   const dir = scratch(t);
   const extra = 'one(e){return e+1}two(e){return e+2}three(e){return e+3}four(e){return e+4}';
   const before = release(join(dir, 'old'), bundle({ extra }));
@@ -219,11 +195,11 @@ test('local names are taken off for the merge and put back by their key after it
   assert.match(merged, /one\(amount\) \{\n\s+return amount \+ 1;/);
   assert.match(merged, /bump\(step\)/);
   assert.deepEqual(result.names.locals, locals);
-  assert.equal(run(compile(join(tree, 'code'), result.names, { release: 'r', date: 'd' })), 8);
+  assert.equal(run(assemble(join(tree, 'code'), result.names)), 8);
 });
 
 test('a local name that would capture or clash is refused', async () => {
-  const { analyze, plan } = await import('../lib/localnames.mjs');
+  const { analyze, plan } = await import('../lib/scope.mjs');
   const analysis = analyze('var A = class { f(e, t) { let r = g(e); return (s) => r + t + s; } };');
   const [e, t, r, s] = analysis.locals.map((l) => l.binding);
   const reason = (binding, name) => plan(analysis, new Map([[binding, name]])).rejected[0]?.reason ?? null;
@@ -235,29 +211,40 @@ test('a local name that would capture or clash is refused', async () => {
 });
 
 test('a window looked up by name is named after it, and a renamed local keeps one stored name', async () => {
-  const { analyze, propose, record } = await import('../lib/localnames.mjs');
-  const code = 'var A = class { f(w) { let e = w.findChildByName("caption_txt"); let childByName2 = w.findChildByName("ok_btn"); let h = w.findChildByName(n); return [e, childByName2, h]; } };';
+  const { record } = await import('../lib/locals.mjs');
+  const { propose } = await import('../lib/localrules.mjs');
+  const { analyze } = await import('../lib/scope.mjs');
+  const code = 'var A = class { f(w) { let e = w.findChildByName("caption_txt"); let t = w.findChildByName("ok_btn"); let h = w.findChildByName(n); return [e, t, h]; } };';
   const analysis = analyze(code);
-  const { wanted } = propose(analysis, { as3: {} });
-  assert.deepEqual([...wanted].map(([b, n]) => `${b.identifier.name}:${n}`), ['e:captionText', 'childByName2:okButton', 'h:childByName']);
-  const store = { 'A.f': { '2:t': 'childByName2' } };
+  const { wanted } = propose(analysis.locals);
+  assert.deepEqual([...wanted].map(([b, n]) => `${b.identifier.name}:${n}`), ['e:captionText', 't:okButton', 'h:childByName']);
+  const store = { 'A.f': { '2:z': 't' } };
   record({ 'A.js': store }, 'A.js', analysis, new Map([[analysis.locals[2].binding, 'okButton']]));
-  assert.deepEqual(store, { 'A.f': { '2:t': 'okButton' } });
+  assert.deepEqual(store, { 'A.f': { '2:z': 'okButton' } });
 });
 
 test('stored local names come off and go back on when they trade places or name a function kept in a local', async () => {
-  const { applyStored } = await import('../lib/localnames.mjs');
-  const vendor = 'var M = class { f(t, a) { let pe = function (e) { return e + t; }; return pe(a); } };';
+  const { applyStored } = await import('../lib/locals.mjs');
+  const vendor = `var M = class {
+  f(t, a) {
+    let pe = function (e) {
+      return e + t;
+    };
+    return pe(a);
+  }
+};
+`;
   const entries = { 'M.f': { '0:t': 'a', '1:a': 'b', '2:pe': 'toBytes' }, 'M.f/pe': { '0:e': 'value' } };
   const named = await applyStored(vendor, entries);
   assert.match(named.text, /f\(a, b\)/);
   assert.match(named.text, /toBytes = function \(value\)/);
   assert.deepEqual((await applyStored(named.text, entries)).stale, []);
-  assert.equal((await applyStored(named.text, entries, 'vendor')).text, (await applyStored(vendor, {})).text);
+  assert.equal((await applyStored(named.text, entries, 'vendor')).text, vendor);
 });
 
 test('two locals of one name in one function are told apart by the line they are declared on', async () => {
-  const { analyze, resolve } = await import('../lib/localnames.mjs');
+  const { resolve } = await import('../lib/locals.mjs');
+  const { analyze } = await import('../lib/scope.mjs');
   const analysis = analyze('var A = class {\n  f(w) {\n    if (w) {\n      let a = w.x;\n      return a;\n    }\n    let a = w.y;\n    return a;\n  }\n};');
   assert.equal(resolve(analysis, [{ function: 'A.f', old: 'a', new: 'x' }]).rejected.length, 1);
   const { wanted } = resolve(analysis, [{ function: 'A.f', line: 4, old: 'a', new: 'first' }, { function: 'A.f', line: 7, old: 'a', new: 'second' }]);
@@ -265,13 +252,84 @@ test('two locals of one name in one function are told apart by the line they are
 });
 
 test('a conflict that is only a patch next to changed vendor lines settles itself', async () => {
-  const { settlePatchEdges } = await import('../lib/update.mjs');
+  const { settlePatchEdges } = await import('../lib/merge.mjs');
   const hunk = (ours) => `a\n<<<<<<< ours\n${ours}||||||| old release\nx1\nx2\n=======\ny1\ny2\n>>>>>>> new release\nb\n`;
   const patch = (id) => `// patch ${id}\np\n// end patch ${id}\n`;
   assert.deepEqual(settlePatchEdges(hunk(`x1\nx2\n${patch('001-a')}`)), { text: `a\ny1\ny2\n${patch('001-a')}b\n`, settled: 1 });
   assert.equal(settlePatchEdges(hunk(`${patch('001-a')}x1\nx2\n${patch('002-b')}`)).text, `a\n${patch('001-a')}y1\ny2\n${patch('002-b')}b\n`);
   assert.equal(settlePatchEdges(hunk(`x1\n${patch('001-a')}x2\n`)).settled, 0, 'a patch inside the changed lines stays a conflict');
   assert.equal(settlePatchEdges(hunk(`x1\nx3\n${patch('001-a')}`)).settled, 0, 'a change here outside a patch stays a conflict');
+});
+
+test('string decoders and copies of the name helper leave the bundle, and the program runs the same', async () => {
+  const { decodeStrings } = await import('../lib/decode.mjs');
+  const { dropNameHelpers } = await import('../lib/unscramble.mjs');
+  const script = `${HELPERS}function T(){var t=["b","a"];return T=n(function(){return t},"_0x1"),T()}n(T,"_0x1");`
+    + 'function D(i,e){i=i-5;var t=T();return t[i]}n(D,"_0x2");(function(e,t){let r=D;let a=e();for(;;)try{if(a[0]==="a")break;a.push(a.shift())}catch{a.push(a.shift())}})(T,1);var W=D;'
+    + 'var d=Object.defineProperty,c=n((i,e)=>d(i,"name",{value:e,configurable:!0}),"__name");'
+    + 'var K=class{static{n(this,"K")}static{c(this,"K")}f(){let e=D;return c(()=>1,D(5)).name+D(6)}};globalThis.result=new K().f();';
+  const decoded = decodeStrings(script);
+  assert.deepEqual([decoded.replaced, decoded.left], [2, 0]);
+  const clean = dropNameHelpers(decoded.text);
+  assert.equal(clean, `${HELPERS}var K=class{static{n(this,"K")}f(){return n(()=>1,"a").name+"b"}};globalThis.result=new K().f();`);
+  assert.equal(run(clean), run(script));
+});
+
+test('operations and texts moved into an object with random keys go back to where they are used', async () => {
+  const { dropErrorSalts, foldStoredValues } = await import('../lib/unscramble.mjs');
+  const stored = 'aBcde:n(function(r,a){return r>=a},"aBcde"),fGhij:n(function(r,a){return r+a},"fGhij"),kLmno:n(function(r,a,b){return r(a,b)},"kLmno"),pQrst:"unload"';
+  const script = `function f(x,y,z,g){let s={${stored}},w=2;if(!s.aBcde(x,y)&&s.aBcde(s.fGhij(x,1),y||z))return s.kLmno(g,s.fGhij(x,y)*2,s.pQrst);`
+    + 'return x-s.fGhij(y,z)+{uVwxy:n(function(d,c){return d<c},"uVwxy")}.uVwxy(x,w)}';
+  assert.equal(foldStoredValues(script), 'function f(x,y,z,g){let w=2;if(!(x>=y)&&x+1>=(y||z))return g((x+y)*2,"unload");return x-(y+z)+(x<w)}');
+  assert.equal(foldStoredValues('function f(a,b){let s={KqWRR:n(function(f,l){return f==l},"KqWRR")};return!s.KqWRR(a,null)&&b}'), 'function f(a,b){return a!=null&&b}');
+  const plain = 'function f(){let c={color:"red"};return c.color}';
+  assert.equal(foldStoredValues(plain), plain, 'an object of its own stays');
+  assert.equal(dropErrorSalts('throw new Error(`46bc21bea416e25b ${e}`)'), 'throw new Error(`${e}`)');
+});
+
+test('a function cut into the cases of a switch runs from top to bottom again', async () => {
+  const { straightenOrder } = await import('../lib/unscramble.mjs');
+  const script = 'function f(a){let t="2|0|1".split("|"),r=0,k=1;for(;;){switch(t[r++]){case"0":a.push(k);continue;case"1":return a;case"2":a&&a.push(0);continue}break}}';
+  assert.equal(straightenOrder(script), 'function f(a){let k=1;a&&a.push(0);a.push(k);return a;}');
+});
+
+test('a member in changed code goes with its use: not to a new one beside it, and nothing goes to what is gone', async () => {
+  const { nameVotes } = await import('../lib/align.mjs');
+  const [oldA, oldB, newA, newB] = ['_r0000000000000a', '_r0000000000000b', '_r1111111111111a', '_r1111111111111b'];
+  const before = `var A=class{x=[];update(e){this.${oldA}(e!==0);this.${oldB}=[]}${oldA}(e){return e?1:2}}`;
+  const after = `var A=class{x=[];${newB}=!1;update(e){try{this.${newB}=!0}finally{this.${newB}=!1}this.${newA}(e!==0)}${newA}(e){return e?1:2}}`;
+  const { member } = nameVotes([[0, 0, false]], [tokenize(before)], [tokenize(after)]);
+  assert.deepEqual([...member].map(([name, { to }]) => [name, to]), [[oldA, newA]]);
+  assert.deepEqual(tokenize('x={uX:n,b:c?d:e}').filter((t) => t.kind === 'variable').map((t) => t.value), ['x', 'n', 'c', 'd', 'e'], 'a property is no variable');
+});
+
+test('message numbers live in a file of their own and come back in the program', async () => {
+  const { joinNumbers, splitNumbers } = await import('../lib/messages.mjs');
+  const table = Array.from({ length: 60 }, (_, i) => `this.events[${100 + i}] = Event${i};`).join('\n');
+  const { text, ids } = splitNumbers(`${table}\nthis.composers[7] = Ping;\nthis.composers[8] = Ping;`);
+  assert.match(text, /this\.events\[messageIds\.events\.Event3\] = Event3;/);
+  assert.deepEqual(ids.composers, { Ping: 7 }, 'a second number of one class stays in the table');
+  assert.equal(joinNumbers(text, () => ids), `${table}\nthis.composers[7] = Ping;\nthis.composers[8] = Ping;`);
+  assert.equal(splitNumbers('this.events[1] = One;'), null);
+  assert.throws(() => joinNumbers('messageIds.events.Gone', () => ids), /no number for events\.Gone/);
+});
+
+test('a local name goes with its variable when the code around it changes, never with its place', async () => {
+  const { carryLocals } = await import('../lib/locals.mjs');
+  const before = 'var W = class { constructor(e) { this.events = e; let { assets: t, windows: r } = e; this.window = r.build(t.find("warning")); } };';
+  const after = 'var W = class { constructor(e, t, r = false) { this.asked = r; this.events = e; this.confirm = t; let { assets: a, windows: s } = e; this.window = s.build(a.find("warning")); } };';
+  const { entries, dropped } = carryLocals(before, after, { 'W.constructor': { '0:e': 'controller', '1:t': 'assets', '2:r': 'windows' } });
+  assert.deepEqual(entries, { 'W.constructor': { '0:e': 'controller', '3:a': 'assets', '4:s': 'windows' } });
+  assert.equal(dropped, 0);
+  const moved = carryLocals('var a = () => { let e = b.split("_"); return e; };', 'var a = () => { let e = b.indexOf("_"); return e; };', { a: { '0:e': 'parts' } });
+  assert.deepEqual(moved.doubtful, [{ function: 'a', name: 'parts' }], 'a name whose variable has another value is listed');
+});
+
+test('unnamed lists the locals that still go by the letters of the build, not ours', async () => {
+  const { unnamedLocals } = await import('../lib/locals.mjs');
+  const { analyze } = await import('../lib/scope.mjs');
+  const text = 'var A = class {\n  f(count, e) {\n    // patch 001-a\n    let t = 1;\n    // end patch 001-a\n    return count + e + t;\n  }\n};\n';
+  assert.deepEqual(unnamedLocals(analyze(text), { 'A.f': { '0:r': 'count' } }).map((l) => l.name), ['e']);
 });
 
 test('names carried through releases in between keep none of their hashes', async (t) => {
@@ -289,7 +347,7 @@ test('names carried through releases in between keep none of their hashes', asyn
   const written = JSON.stringify(result.names);
   assert.equal(/_[ri]c{13}\d/.test(written), false, 'nothing of the release in between');
   assert.equal(result.names.bindings.C ?? result.names.classes.C, undefined, 'a class new in between stays without a name');
-  assert.equal(run(compile(join(tree, 'code'), result.names, { release: 'r', date: 'd' })), 7);
+  assert.equal(run(assemble(join(tree, 'code'), result.names)), 7);
 });
 
 test('a class the new release only moved keeps its name', async (t) => {
@@ -328,14 +386,11 @@ test('a program the bundle carries as text gets a readable file of its own and c
   const holder = files.find((f) => readFileSync(join(tree, 'code', f), 'utf8').includes('__OC_PROGRAM__'));
   const program = readFileSync(join(tree, 'code', holder.replace(/\.js$/, '.worklet.js')), 'utf8');
   assert.match(program, /var Mixer = class \{/);
-  assert.match(program, /o\(this, "Mixer"\);/);
+  assert.match(program, /__name\(this, "Mixer"\);/);
   assert.match(program, /this\.tally\+\+/, 'a member takes its name inside the program too');
   assert.deepEqual(verifyTree({ release: vendor, names, tree }), []);
-  const built = compile(join(tree, 'code'), names, { release: 'r', date: 'd' });
+  const built = assemble(join(tree, 'code'), names);
   assert.match(built, /registerProcessor\("x",/);
-  assert.match(built, /Mixer/);
-  assert.match(built, /tally/);
-  assert.equal(built.includes('_i00000000000007'), false);
 });
 
 const tools = fileURLToPath(new URL('..', import.meta.url));

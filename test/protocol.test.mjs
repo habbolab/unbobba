@@ -26,13 +26,12 @@ test('the locals of a new build take the names of the old one where the code lin
   const { alignLocals } = await import('../lib/locals.mjs');
   const base = 'var A = class { #t = 1; f(e, r, t) { let i = r + t; this.x = { r }; return e(i, this.#t); } };';
   const theirs = 'var A = class { #t = 1; f(e, t, r) { let a = t + r; this.x = { t }; return e(a, this.#t); } g(r) { let t = 1; return r + t; } };';
-  assert.equal(alignLocals(base, theirs), 'var A = class { #t = 1; f(e, r, t) { let i = r + t; this.x = { t: r }; return e(i, this.#t); } g(r) { let t = 1; return r + t; } };');
+  const aligned = (await alignLocals(base, theirs)).replace(/\s+/g, ' ');
+  assert.match(aligned, /f\(e, r, t\) \{ let i = r \+ t; this\.x = \{ t: r \}; return e\(i, this\.#t\); \}/);
+  assert.match(aligned, /g\(r\) \{ let t = 1; return r \+ t; \}/);
 });
 
-test('a build makes private members public under their class, and the names file renames them in the source', async () => {
-  const { publicFields } = await import('../lib/private.mjs');
+test('the names file renames the private members of a class', async () => {
   const { privateNames } = await import('../lib/import.mjs');
-  assert.equal(publicFields('var A = class B { #x = 1; static #y; get(o) { return #x in o ? this.#x + B.#y : 0; } };'),
-    'var A = class B { B$x = 1; static B$y; get(o) { return "B$x" in o ? this.B$x + B.B$y : 0; } };');
   assert.equal(privateNames('class C { #e = 1; f() { return this.#e + this.#t; } }', { e: 'socket' }), 'class C { #socket = 1; f() { return this.#socket + this.#t; } }');
 });

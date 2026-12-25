@@ -1,0 +1,88 @@
+name: update
+
+on:
+  schedule:
+    - cron: "17 */4 * * *"
+  workflow_dispatch:
+    inputs:
+      release:
+        description: A release number, or public for the one www.habbo.com runs
+        default: public
+      push:
+        description: Push the result
+        type: boolean
+        default: true
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  OC_REPO: ${{ github.workspace }}/openclient
+  NODE_OPTIONS: --max-old-space-size=6144
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  update:
+    if: github.event_name == 'workflow_dispatch' || vars.AUTO_UPDATE == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - uses: actions/checkout@v5
+        with:
+          repository: habbolab/openclient
+          path: openclient
+          persist-credentials: false
+      - run: node tools.mjs fetch
+      - name: Update
+        id: update
+        env:
+          RELEASE: ${{ inputs.release || 'public' }}
+        run: |
+          node tools.mjs update "$RELEASE" | tee -a "$GITHUB_STEP_SUMMARY"
+          git diff --quiet state.json || echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Prove
+        if: steps.update.outputs.changed
+        run: |
+          node tools.mjs verify
+          node tools.mjs patches
+      - name: Test openclient
+        if: steps.update.outputs.changed
+        working-directory: openclient
+        run: |
+          npm ci
+          node openclient.mjs types
+          npm test
+          npm run build
+      - name: List what still needs a name
+        if: steps.update.outputs.changed
+        run: node tools.mjs unnamed | tee -a "$GITHUB_STEP_SUMMARY" || true
+      - name: Push
+        if: steps.update.outputs.changed && (github.event_name == 'schedule' || inputs.push)
+        env:
+          OPENCLIENT_KEY: ${{ secrets.OPENCLIENT_DEPLOY_KEY }}
+          TOKEN: ${{ github.token }}
+        run: |
+          release=$(node -p "require('./state.json').active")
+          commit() { git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Update to Habbo $release"; }
+          install -m 600 /dev/null "$RUNNER_TEMP/key"
+          printf '%s\n' "$OPENCLIENT_KEY" > "$RUNNER_TEMP/key"
+          (cd openclient && git add src types && commit)
+          git add names.json state.json && commit
+          GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
+            git -C openclient push git@github.com:habbolab/openclient.git HEAD:main
+          git push "https://x-access-token:$TOKEN@github.com/${{ github.repository }}.git" "HEAD:${{ github.ref_name }}"

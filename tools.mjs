@@ -18,17 +18,18 @@ const PARTS = ['code', 'assets', 'include'];
 const USAGE = `usage: node tools.mjs <command>     (works on the repository in OC_REPO, else ../openclient)
   verify                                     prove the import of the vendor release is the vendor's program; list what src/ changes
   patches                                    list the patches marked in src/code
-  update <release> [--via <r>,<r>,…]         merge vendor release vendor/<release> into src/; names are carried through
-                                             each release of --via in turn (each in vendor/<r>), the merge is one
+  update <release> [--via <r>,<r>,…]         merge vendor release vendor/<release> into src/, or with public the one
+                                             www.habbo.com runs; names are carried through each release of --via in turn
+                                             (each in vendor/<r>), the merge is one; exits 2 on conflicts
          [--dry-run]                         merge into a copy in .data/dry-run and change nothing
          [--force]                           run on a src/ with uncommitted changes
   import <release> --out <dir> [--names <f>] a vendor release as an untouched source tree
   names <proposal.json>                      take proposed names into names.json and rename them in src/
-  locals <path>… [--store <f>] [--as3 <dir>] name the locals of src/code/<path> (a folder, a file, or <folder>/*.js) from
-                                             the code and the AS3 client's signatures; names are kept in <f> (names.json)
-         [--stats]                           count the locals and those with names of one or two characters, change nothing
-         [--take <proposal.json>]            take proposed local names [{file, function | line, old, new}], scope-safely;
-                                             what is refused is listed with the reason and the exit code is 2
+  locals <path>… [--as3 <dir>]               name the locals of src/code/<path> (a folder, a file, or <folder>/*.js) that
+                                             have no name yet, from the code and the AS3 client's signatures
+  locals --take <proposal.json>              take proposed local names [{file, function, line, old, new}]; what is refused
+                                             is listed with the reason and the exit code is 2
+  unnamed [--json]                           list what src/code still calls by a name of the vendor's build; exits 1 if any
   fetch [<site>…]                            unpack the release state.json pins and every new release the sites serve
                                              into vendor/<release>
   protocol <release> [--via <r>,…]           write src/protocols/<release>.json: the ids, hello and key vendor/<release> speaks
@@ -41,13 +42,14 @@ const COMMANDS = {
   update: { operands: [1, 1], options: ['via', 'dry-run', 'force'] },
   import: { operands: [1, 1], options: ['out', 'names'] },
   names: { operands: [1, 1] },
-  locals: { operands: [0, Infinity], options: ['store', 'as3', 'stats', 'take'] },
+  locals: { operands: [0, Infinity], options: ['as3', 'take'] },
+  unnamed: { operands: [0, 0], options: ['json'] },
   fetch: { operands: [0, Infinity] },
   protocol: { operands: [1, 1], options: ['via'] },
   protocols: { operands: [0, 1] },
 };
 const OPTIONS = { via: { type: 'string' }, out: { type: 'string' }, names: { type: 'string' }, 'dry-run': { type: 'boolean' }, force: { type: 'boolean' },
-  store: { type: 'string' }, as3: { type: 'string' }, stats: { type: 'boolean' }, take: { type: 'string' } };
+  as3: { type: 'string' }, take: { type: 'string' }, json: { type: 'boolean' } };
 
 const fail = (message) => {
   console.error(message);
@@ -89,6 +91,7 @@ await {
   import: importTree,
   names: rename,
   locals,
+  unnamed,
   protocol,
   protocols,
   fetch: fetchReleases,
@@ -137,10 +140,20 @@ function uncommitted(cwd, paths) {
   return result.status === 0 ? result.stdout.trim() : `${cwd} is not a git checkout`;
 }
 
+async function publicRelease() {
+  const { PUBLIC_SITE, liveReleases } = await import('./lib/fetch.mjs');
+  const { [PUBLIC_SITE]: id } = await liveReleases([PUBLIC_SITE], fail);
+  const major = id.split('_')[0];
+  if (Number(major) < Number(state.active)) return state.active;
+  if (releaseIdOf(vendor(major)) !== id) console.log(`note: ${PUBLIC_SITE} runs ${id}, vendor/${major} holds ${releaseIdOf(vendor(major))}`);
+  return major;
+}
+
 async function update() {
-  const lib = await import('./lib/update.mjs');
-  const { formatNames } = await import('./lib/propose.mjs');
-  const target = vendor(operand);
+  const release = operand === 'public' ? await publicRelease() : operand;
+  if (release === String(state.active)) return console.log(`src/ is on release ${release} already`);
+  const { update: updateTree } = await import('./lib/update.mjs');
+  const target = vendor(release);
   const dry = flags['dry-run'];
   if (!dry && !flags.force) {
     const dirty = [uncommitted(root, ['src']), uncommitted(here, ['names.json', 'state.json'])].filter(Boolean);
@@ -154,7 +167,7 @@ async function update() {
     rmSync(tree, { recursive: true, force: true });
     cpSync(src, tree, { recursive: true });
   }
-  const result = await lib.update({
+  const result = await updateTree({
     tree,
     names: names(),
     oldRelease: vendor(),
@@ -164,21 +177,22 @@ async function update() {
     via: viaReleases(),
   });
   const { units, taken, merged, added, conflicts, notes } = result.report;
-  console.log(`release ${state.active} -> ${operand}: ${units.same} units the same, ${units.changed} changed, ${units.added} added, ${units.removed} removed`);
-  console.log(`files: ${taken} taken from the new release, ${merged} merged with our changes, ${added} new`);
+  console.log(`release ${state.active} -> ${release}: ${units.same} units the same, ${units.changed} changed, ${units.added} added, ${units.removed} removed`);
+  console.log(`files: ${taken} taken from the new release, ${merged} merged with our changes, ${added.length} new`);
   for (const note of notes) console.log(`note: ${note}`);
   const theirPage = (dir) => (existsSync(join(dir, 'habbo-air', 'index.html')) ? readFileSync(join(dir, 'habbo-air', 'index.html'), 'utf8') : '');
   if (theirPage(vendor()) !== theirPage(target)) console.log('note: the vendor changed its start page; see whether src/index.html must follow');
   for (const conflict of conflicts) console.log(`CONFLICT ${conflict}`);
+  if (conflicts.length) process.exitCode = 2;
   if (dry) return console.log(`dry run: the merged tree is in ${tree}; src/, names.json and state.json are unchanged`);
-  writeFileSync(namesFile, formatNames({ classes: {}, bindings: {}, members: {}, ids: {}, ...result.names }));
+  await saveNames({ classes: {}, bindings: {}, members: {}, ids: {}, ...result.names });
   const nativeFile = join(target, 'native-release.json');
   const native = existsSync(nativeFile) ? JSON.parse(readFileSync(nativeFile, 'utf8')) : null;
   const { pinState } = await import('./lib/fetch.mjs');
-  const next = pinState(state, operand, native);
+  const next = pinState(state, release, native);
   writeFileSync(releaseFile, JSON.stringify(next, null, 1) + '\n');
-  if (!next.source) console.log(`note: ${target} has no native-release.json, so state.json pins no source and CI cannot fetch release ${operand}`);
-  console.log(`src/, names.json and state.json are on release ${operand}; git restore undoes it`);
+  if (!next.source) console.log(`note: ${target} has no native-release.json, so state.json pins no source and CI cannot fetch release ${release}`);
+  console.log(`src/, names.json and state.json are on release ${release}; git restore undoes it`);
   const build = `in ${root}: npm test and npm run build, then live-check.md in ${here}`;
   console.log(conflicts.length ? `${conflicts.length} to settle by hand, then ${build}` : `no conflicts; next: node tools.mjs verify, then ${build}`);
 }
@@ -212,101 +226,41 @@ function scopeFiles() {
   return [...files].sort();
 }
 
+async function saveNames(next) {
+  const { formatNames } = await import('./lib/propose.mjs');
+  writeFileSync(namesFile, formatNames(next));
+}
+
 async function locals() {
-  const lib = await import('./lib/localnames.mjs');
+  const { nameAsProposed, nameByRules } = await import('./lib/name-locals.mjs');
   const code = join(src, 'code');
-  const files = scopeFiles();
-  if (!files.length && !flags.take) fail(USAGE);
-  const storeFile = resolve(flags.store ?? namesFile);
-  const store = existsSync(storeFile) ? JSON.parse(readFileSync(storeFile, 'utf8')) : {};
-  const kept = (store.locals ??= {});
-  const save = async () => {
-    const { formatNames } = await import('./lib/propose.mjs');
-    writeFileSync(storeFile, store.classes ? formatNames(store) : lib.formatLocals(kept));
-  };
-  const percent = (a, b) => `${b ? ((100 * a) / b).toFixed(1) : 0}%`;
-  if (flags.stats) {
-    const total = { all: 0, short: 0, dummies: 0 };
-    for (const file of files) {
-      const s = lib.stats(lib.analyze(readFileSync(join(code, file), 'utf8')));
-      for (const k in total) total[k] += s[k];
-    }
-    console.log(`${files.length} files: ${total.all} locals, ${total.short} named with one or two characters (${percent(total.short, total.all)}); `
-      + `without the ${total.dummies} unused __li copies: ${total.short - total.dummies} of ${total.all - total.dummies} (${percent(total.short - total.dummies, total.all - total.dummies)})`);
-    return;
-  }
+  const known = names();
+  known.locals ??= {};
+  let report;
   if (flags.take) {
-    const proposal = JSON.parse(readFileSync(flags.take, 'utf8'));
-    const entries = Array.isArray(proposal) ? proposal : proposal.locals ?? [];
-    const byFile = new Map();
-    for (const entry of entries) (byFile.get(entry.file) ?? byFile.set(entry.file, []).get(entry.file)).push(entry);
-    let taken = 0;
-    let already = 0;
-    const refused = [];
-    for (const [file, list] of byFile) {
-      const relative = String(file ?? '').replace(/^src\/code\//, '');
-      if (!relative || !existsSync(join(code, relative)) || relative.includes('..')) {
-        refused.push(...list.map((entry) => ({ entry, reason: 'no such file in src/code' })));
-        continue;
-      }
-      const analysis = lib.analyze(readFileSync(join(code, relative), 'utf8'));
-      const resolved = lib.resolve(analysis, list);
-      const { wanted } = resolved;
-      already += resolved.already;
-      refused.push(...resolved.rejected);
-      const planned = lib.plan(analysis, wanted);
-      const entryOf = (binding) => analysis.byBinding.get(binding).entry;
-      refused.push(...planned.rejected.map((r) => ({ entry: entryOf(r.binding), reason: r.reason })));
-      const result = await lib.renameFile(analysis, planned.accepted);
-      if (!result.ok) {
-        refused.push(...[...planned.accepted.keys()].map((b) => ({ entry: entryOf(b), reason: 'the file would not be the same program' })));
-        continue;
-      }
-      writeFileSync(join(code, relative), result.text);
-      lib.record(kept, relative, analysis, planned.accepted);
-      for (const [binding, name] of planned.accepted) console.log(`ok ${relative} ${analysis.byBinding.get(binding).fnKey} ${binding.identifier.name} -> ${name}`);
-      taken += planned.accepted.size;
-    }
-    for (const { entry, reason } of refused) console.log(`rejected ${entry.file} ${entry.function ?? entry.line ?? ''} ${entry.old} -> ${entry.new}: ${reason}`);
-    await save();
-    console.log(`${taken} taken, ${already} already so, ${refused.length} rejected; kept in ${storeFile}`);
-    if (refused.length) process.exitCode = 2;
-    return;
+    report = await nameAsProposed({ code, proposal: JSON.parse(readFileSync(flags.take, 'utf8')), locals: known.locals });
+    console.log(`${report.taken} locals named, ${report.already} had that name, ${report.refused.length} refused`);
+  } else {
+    if (!operands.length) fail(USAGE);
+    const { as3Index, typeName } = await import('./lib/as3.mjs');
+    report = await nameByRules({ code, files: scopeFiles(), locals: known.locals, as3: flags.as3 ? { lookup: as3Index(resolve(flags.as3)), typeName } : null });
+    const rules = Object.entries(report.named).map(([rule, count]) => `${count} by ${rule}`).join(', ');
+    console.log(`locals named: ${rules || 'none'}; ${report.refused.length} refused, ${report.stale} kept names without a local`);
   }
-  const { as3Index, typeName } = await import('./lib/as3.mjs');
-  const as3 = { lookup: flags.as3 ? as3Index(resolve(flags.as3)) : null, typeName };
-  const rules = {};
-  let [again, stale, refused, unproved, methods, matched] = [0, 0, 0, 0, 0, 0];
-  for (const file of files) {
-    let text = readFileSync(join(code, file), 'utf8');
-    if (kept[file]) {
-      const result = await lib.applyStored(text, kept[file]);
-      if (result.ok && result.text !== text) writeFileSync(join(code, file), (text = result.text));
-      again += result.renamed;
-      stale += result.stale.length;
-    }
-    const analysis = lib.analyze(text);
-    const proposed = lib.propose(analysis, { file, as3 });
-    methods += proposed.as3Typed.methods;
-    matched += proposed.as3Typed.matched;
-    const planned = lib.plan(analysis, proposed.wanted, { suffix: true });
-    refused += planned.rejected.length;
-    for (const r of planned.rejected) console.log(`skipped ${file} ${analysis.byBinding.get(r.binding).fnKey} ${r.binding.identifier.name} -> ${r.name}: ${r.reason}`);
-    const result = await lib.renameFile(analysis, planned.accepted);
-    if (!result.ok) {
-      unproved++;
-      continue;
-    }
-    if (result.text !== text) writeFileSync(join(code, file), result.text);
-    lib.record(kept, file, analysis, planned.accepted);
-    for (const binding of planned.accepted.keys()) rules[proposed.rules.get(binding)] = (rules[proposed.rules.get(binding)] ?? 0) + 1;
+  for (const entry of report.refused) console.log(`refused ${entry.file} ${entry.function ?? entry.line ?? ''} ${entry.old} -> ${entry.new}: ${entry.reason}`);
+  await saveNames(known);
+  if (flags.take && report.refused.length) process.exitCode = 2;
+}
+
+async function unnamed() {
+  const { findUnnamed } = await import('./lib/unnamed.mjs');
+  const found = findUnnamed({ tree: src, release: vendor(), names: names() });
+  if (flags.json) console.log(JSON.stringify(found, null, 1));
+  else {
+    for (const { kind, file, line, name, function: fn } of found) console.log(`${file}${line ? `:${line}` : ''} ${kind} ${name}${fn ? ` in ${fn}` : ''}`);
+    console.log(`${found.length} without a name`);
   }
-  await save();
-  const named = Object.values(rules).reduce((a, b) => a + b, 0);
-  console.log(`${files.length} files: ${named} locals named (${Object.entries(rules).map(([r, n]) => `${r} ${n}`).join(', ')}), ${refused} skipped as unsafe, `
-    + `${unproved} files left as they were (not provably the same program), ${again} stored names applied again, ${stale} stored names no longer apply`);
-  if (as3.lookup) console.log(`AS3: ${matched} of ${methods} methods with parameters matched by class, name and parameter count (${percent(matched, methods)})`);
-  console.log(`kept in ${storeFile}`);
+  if (found.length) process.exitCode = 1;
 }
 
 async function namedProtocol(id, via = []) {
@@ -314,7 +268,7 @@ async function namedProtocol(id, via = []) {
   const releaseId = releaseIdOf(target);
   let known = names();
   if (String(id) !== String(state.active)) {
-    const { carryNames } = await import('./lib/update.mjs');
+    const { carryNames } = await import('./lib/carry.mjs');
     known = carryNames({ names: known, oldRelease: vendor(), via, newRelease: target, releaseId });
   }
   const { releaseProtocol } = await import('./lib/protocol.mjs');

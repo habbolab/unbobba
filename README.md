@@ -7,6 +7,21 @@ publishes.
 
 Nothing from Habbo is in this repository. Vendor releases are downloaded into `vendor/`, which git ignores.
 
+## How it works
+
+**Unscramble.** Habbo's build hides strings in tables, moves operations into objects with random keys, cuts functions
+into shuffled switch cases, copies its name helper into many modules and salts some error texts, all different every
+release. `lib/decode.mjs` and `lib/unscramble.mjs` take that out first, so neither the source nor a diff shows it.
+
+**Name.** A variable, member or class goes by the name in `names.json`. `unnamed` lists everything that has none.
+
+**Prove.** `verify` imports the release with those names, compiles it back and compares it with the unscrambled bundle.
+
+**Carry.** `update` lines the old and the new bundle up. A class or function that did not change gives its names for
+certain. In code that changed, a member keeps its name only when it is still used the same way, and a local only when
+most of its uses line up. What finds no match is new and shows as `unnamed`, so a diff between two releases holds what
+Habbo changed and no renames.
+
 ## Setup
 
 You need Node 22 or newer and git.
@@ -29,7 +44,7 @@ The tools work on an openclient checkout next to this one (`../openclient`). Two
 | File | What is in it |
 |---|---|
 | `tools.mjs` | the command line |
-| `lib/` | import, compile, verify, update, protocol and fetch |
+| `lib/` | unscramble, import, compile, verify, update, protocol and fetch |
 | `state.json` | the release `src/` is on: `active` (its major number), `source` (its `native-release.json` on Habbo's CDN) and `sha256` (of its `app.asar`) |
 | `names.json` | the names `src/` uses instead of the vendor's, for the active release |
 | `vendor/<n>/` | release `<n>` as unpacked from its `app.asar`: `release-manifest.json`, `native-release.json`, `habbo-air/HabboAirLauncher.app.js`, `generated/*.hab` and `local_include/*.hab` |
@@ -41,7 +56,7 @@ The tools work on an openclient checkout next to this one (`../openclient`). Two
 
 | Key | Vendor name | Example |
 |---|---|---|
-| `release` | the full release id the names belong to | `145_classic-js-2b526329cb8c` |
+| `release` | the full release id the names belong to | `147_classic-js-0922c19fdb53` |
 | `classes` | a top-level class variable, to its name and folder in `src/code` | `"$0e": {"name": "NewNavigatorPreferencesParser", "dir": "game/..."}` |
 | `bindings` | any other top-level variable | `"U": "__esm"` |
 | `members` | a hashed member name `_r…` | `"_r0003c7e81d7275": "hasBlockingWindow"` |
@@ -55,10 +70,12 @@ The tools work on an openclient checkout next to this one (`../openclient`). Two
 |---|---|
 | `node tools.mjs verify` | imports the active release, proves it compiles back to the vendor's program and bundles, and lists what `src/` changes against it |
 | `node tools.mjs patches` | lists the patches marked in `src/code` |
-| `node tools.mjs update <n> [--via <a>,<b>] [--dry-run] [--force]` | moves `src/`, `names.json` and `state.json` to release `<n>` |
+| `node tools.mjs update <n> [--via <a>,<b>] [--dry-run] [--force]` | moves `src/`, `names.json` and `state.json` to release `<n>`, or with `public` to the one www.habbo.com runs; exits with 2 on conflicts |
 | `node tools.mjs import <n> --out <dir> [--names <file>]` | writes release `<n>` as an untouched source tree |
 | `node tools.mjs names <proposal.json>` | takes proposed names into `names.json` and renames them in `src/` |
-| `node tools.mjs locals <path>… [--as3 <dir>] [--store <f>] [--stats] [--take <f>]` | names local variables in `src/code/<path>` from the code, keeps them in `names.json` (or `<f>`); `--take` takes proposed names `[{file, function or line, old, new}]` and refuses unsafe ones with the reason |
+| `node tools.mjs locals <path>… [--as3 <dir>]` | names the locals in `src/code/<path>` that have no name yet, from the code itself |
+| `node tools.mjs locals --take <proposal.json>` | takes proposed names `[{file, function, line, old, new}]` and refuses unsafe ones with the reason |
+| `node tools.mjs unnamed [--json]` | lists what `src/code` still calls by a name of the vendor's build; exits with 1 when there is any |
 | `node tools.mjs fetch [<site>…]` | unpacks the release `state.json` pins, then every new release the sites serve |
 | `node tools.mjs protocol <n> [--via <a>,<b>]` | writes `src/protocols/<n>.json` for release `<n>` |
 | `node tools.mjs protocols [<dir>]` | writes `<dir>/<n>.json` for the active release, every release a hotel runs and every release in `vendor/` |
@@ -86,9 +103,11 @@ runs anyway.
    If the vendor changed its start page, see whether `src/index.html` must follow.
 7. Check the patches are all still there: `node tools.mjs patches`.
 8. Prove the result: `node tools.mjs verify`.
-9. In openclient: `npm test` and `npm run build`. Then go through `live-check.md` in this repository on your own
+9. Name what is new: `node tools.mjs unnamed` lists it. Classes, members and top-level variables go in with `names`,
+   locals with `locals --take`. Look at the notes of the update too: they list locals that now hold another value.
+10. In openclient: `npm test` and `npm run build`. Then go through `live-check.md` in this repository on your own
    account.
-10. Commit openclient, then `names.json` and `state.json` here. The protocols job fetches the new active release
+11. Commit openclient, then `names.json` and `state.json` here. The protocols job fetches the new active release
     from the source `state.json` pins.
 
 To undo an update before committing: `git restore src` in openclient and `git restore names.json state.json` here.
@@ -98,7 +117,11 @@ To undo an update before committing: `git restore src` in openclient and `git re
 | Workflow | When | What it does |
 |---|---|---|
 | `check` | every push and pull request | `npm ci` and `npm test` |
+| `update` | by hand, and every four hours when the repository variable `AUTO_UPDATE` is `true` | `fetch`, `update public`, `verify`, and openclient's tests and build; pushes both repositories when all of it passes, with the `OPENCLIENT_DEPLOY_KEY` deploy key |
 | `protocols` | every four hours, and by hand | tests, `fetch`, then `protocols` into a checkout of habbolab/gamedata, and pushes any change with the `GAMEDATA_DEPLOY_KEY` deploy key |
+
+The update job stops at the first conflict or failing test and pushes nothing. Its summary lists what still needs a name;
+the client works without those names.
 
 The protocols job needs the active release to carry names to every other release. `vendor/` is not committed, so
 `fetch` downloads the active release from the address `state.json` pins. Habbo keeps old releases on its CDN under
