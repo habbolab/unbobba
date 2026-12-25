@@ -47,8 +47,8 @@ jobs:
           [[ $release =~ ^[0-9]+_[A-Za-z0-9_-]+$ ]] || { echo "$release is not a release id"; exit 1; }
           [ "$release" != "$(node -p "require('./state.json').release")" ] || { echo "main is on $release"; exit 0; }
           has() { [ -n "$(git ls-remote --heads "$1" "habbo-$release")" ]; }
-          proposed() { [ -n "$(gh pr list --head "habbo-$release" --state all --json number --jq '.[].number')" ]; }
-          if has origin && has https://github.com/habbolab/openclient && proposed; then echo "habbo-$release is there"; exit 0; fi
+          proposed() { [ -n "$(gh pr list -R "habbolab/$1" --head "habbo-$release" --state all --json number --jq '.[].number')" ]; }
+          if has origin && has https://github.com/habbolab/openclient && proposed unbobba && proposed openclient; then echo "habbo-$release is there"; exit 0; fi
           echo "release=$release" >> "$GITHUB_OUTPUT"
       - if: steps.plan.outputs.release
         run: npm test
@@ -87,7 +87,7 @@ jobs:
         env:
           RELEASE: ${{ steps.plan.outputs.release }}
         run: |
-          commit() { git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Update to Habbo ${RELEASE%%_*}"; }
+          commit() { git -c user.name='habbolab[bot]' -c user.email='373552658+habbolab[bot]@users.noreply.github.com' commit -qm "Update to Habbo ${RELEASE%%_*}"; }
           git add names.json state.json && commit
           git bundle create out/unbobba.bundle HEAD^..HEAD
           cd openclient
@@ -104,22 +104,29 @@ jobs:
     needs: update
     if: needs.update.outputs.release
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
     env:
       BRANCH: habbo-${{ needs.update.outputs.release }}
     steps:
+      - id: bot
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
+        with:
+          client-id: ${{ vars.BOT_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_KEY }}
+          owner: habbolab
+          repositories: unbobba,openclient
+          permission-contents: write
+          permission-pull-requests: write
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: main
           fetch-depth: 0
+          token: ${{ steps.bot.outputs.token }}
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: habbolab/openclient
           path: openclient
           fetch-depth: 0
-          ssh-key: ${{ secrets.OPENCLIENT_DEPLOY_KEY }}
+          token: ${{ steps.bot.outputs.token }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: update
@@ -135,13 +142,18 @@ jobs:
           }
           push "$PWD/out/unbobba.bundle" '^(names|state)\.json$'
           (cd openclient && push "$GITHUB_WORKSPACE/out/openclient.bundle" '^(src|types)/')
-      - name: Open the pull request
+      - name: Open the pull requests
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
           CONFLICTS: ${{ needs.update.outputs.conflicts }}
         run: |
-          [ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ] || exit 0
-          release=${BRANCH#habbo-}
-          { echo '```'; head -c 60000 out/report.txt; echo '```'; } > body.md
-          gh pr create --head "$BRANCH" --base main --title "Update to Habbo ${release%%_*}" --body-file body.md
-          [ -z "$CONFLICTS" ] || { gh label create conflicts --force && gh pr edit "$BRANCH" --add-label conflicts; }
+          number() { gh pr list -R "habbolab/$1" --head "$BRANCH" --state all --json number --jq '.[0].number // empty'; }
+          propose() {
+            [ -z "$(number "$1")" ] || return 0
+            release=${BRANCH#habbo-}
+            gh pr create -R "habbolab/$1" --head "$BRANCH" --base main --title "Update to Habbo ${release%%_*}" --body-file "$2" ${CONFLICTS:+--label conflicts}
+          }
+          { echo '```'; head -c 60000 out/report.txt; echo '```'; } > report.md
+          propose unbobba report.md
+          echo "habbolab/unbobba#$(number unbobba)" > link.md
+          propose openclient link.md

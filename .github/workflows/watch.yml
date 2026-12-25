@@ -29,6 +29,7 @@ jobs:
           PROTOCOLS: ${{ steps.look.outputs.protocols }}
           RELEASE: ${{ vars.AUTO_UPDATE == 'true' && steps.look.outputs.release || '' }}
         run: |
+          proposed() { [ -n "$(gh pr list -R "habbolab/$1" --head "habbo-$RELEASE" --state all --json number --jq '.[].number')" ]; }
           start() {
             since=$(date -u -d '4 hours ago' +%Y-%m-%dT%H:%M:%SZ)
             tried=$(gh run list -w "$1.yml" --created ">=$since" -L 50 --json displayTitle --jq '.[].displayTitle')
@@ -36,4 +37,4 @@ jobs:
             gh workflow run "$1.yml" -f release="$2"
           }
           [ -z "$PROTOCOLS" ] || start protocols "$PROTOCOLS"
-          [ -z "$RELEASE" ] || [ -n "$(gh pr list --head "habbo-$RELEASE" --state all --json number --jq '.[].number')" ] || start update "$RELEASE"
+          [ -z "$RELEASE" ] || { proposed unbobba && proposed openclient; } || start update "$RELEASE"

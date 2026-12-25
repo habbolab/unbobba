@@ -112,8 +112,8 @@ Every ten minutes the `watch` workflow looks at the sandbox and the hotels. It s
 protocol of, and `update` for a build newer than `state.json`. The sandbox gets a release first;
 openclient speaks each hotel's own release with a protocol file, so it can be ahead of them. For a new build it opens a
 pull request here and one in openclient, both from the branch `habbo-<release id>`. The one here lists what changed,
-what to look at and, when nothing has to be settled, how much has no name yet. Its checks start with the first push to
-it. To finish them:
+what to look at and, when nothing has to be settled, how much has no name yet. The one
+in openclient links to it. To finish them:
 
 1. Check out the branch in both repositories, and run `npm ci` and `node unbobba.mjs fetch` here.
 2. Settle what is marked, when the pull request has the label `conflicts`: files are marked like a git merge, and
@@ -170,8 +170,11 @@ were skipped, fetch those too and name them with `--via`: names carry better one
 | ----------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------- |
 | `check`     | every push and pull request    | formatting and tests                                                                                           |
 | `watch`     | every ten minutes              | starts the two below when a site serves something new; `update` only when the variable `AUTO_UPDATE` is `true` |
-| `protocols` | started by `watch`, or by hand | protocol files into gamedata; needs the secret `GAMEDATA_DEPLOY_KEY`                                           |
-| `update`    | started by `watch`, or by hand | the pull requests described above; needs the secret `OPENCLIENT_DEPLOY_KEY`                                    |
+| `protocols` | started by `watch`, or by hand | protocol files into gamedata                                                                                   |
+| `update`    | started by `watch`, or by hand | the pull requests described above                                                                              |
+
+`protocols` and `update` push as a GitHub App that may write code and pull requests: its client id is the variable
+`BOT_CLIENT_ID`, its private key the secret `BOT_KEY`.
 
 ## License
 

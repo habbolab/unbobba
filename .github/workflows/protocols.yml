@@ -31,20 +31,30 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: habbolab/gamedata
-          ssh-key: ${{ secrets.GAMEDATA_DEPLOY_KEY }}
           path: gamedata
+          persist-credentials: false
       - id: protocols
         run: node unbobba.mjs protocols gamedata/protocols
         continue-on-error: true
         env:
           NODE_OPTIONS: --max-old-space-size=6144
+      - id: bot
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
+        with:
+          client-id: ${{ vars.BOT_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_KEY }}
+          owner: habbolab
+          repositories: gamedata
+          permission-contents: write
       - name: Publish
         working-directory: gamedata
+        env:
+          TOKEN: ${{ steps.bot.outputs.token }}
         run: |
           git add protocols
           git diff --cached --quiet && exit 0
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -q -m "Protocols $(date -u +%Y-%m-%d)"
-          git push
+          git -c user.name='habbolab[bot]' -c user.email='373552658+habbolab[bot]@users.noreply.github.com' commit -q -m "Protocols $(date -u +%Y-%m-%d)"
+          git push "https://x-access-token:$TOKEN@github.com/habbolab/gamedata" HEAD:main
       - name: Fail when a site or a release could not be read
         if: steps.fetch.outcome == 'failure' || steps.protocols.outcome == 'failure'
         run: exit 1
