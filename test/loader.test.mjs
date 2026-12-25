@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { pngSize, readHab, writeHab } from '../lib/hab.mjs';
+import { readHab, writeHab } from '../lib/hab.mjs';
 
 const here = fileURLToPath(new URL('..', import.meta.url));
 const generated = join(here, 'vendor', JSON.parse(readFileSync(join(here, 'state.json'), 'utf8')).active, 'generated');

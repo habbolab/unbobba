@@ -1,14 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { readHab, writeHab } from '../lib/hab.mjs';
-import { unpack } from '../lib/assets.mjs';
-
-const here = fileURLToPath(new URL('..', import.meta.url));
 
 test('a protocol file gives every named message of a vendor bundle its id, with its hello and key', async () => {
   const { releaseProtocol, readHello, readKey, readTable } = await import('../lib/protocol.mjs');
