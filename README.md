@@ -38,8 +38,9 @@ release. That is taken out first, so neither the source nor a diff shows it. The
 **Prove.** `verify` imports the release with those names, compiles it back and compares it with the unscrambled
 bundle. It then lists where `src/` differs from that import, which should be openclient's own files and patches.
 
-**Carry.** `update` lines the old and the new bundle up. Code that did not change gives its names for certain. In code
-that changed, a member keeps its name only when it is still used the same way, and a local only when most of its uses
+**Carry.** `update` lines the old and the new bundle up. Code that did not change gives its names. Where several
+pieces look the same, the names already known in them and their uses tell which is which; what stays unclear gets no
+name and is reported. In code that changed, a member keeps its name only when it is still used the same way, and a local only when most of its uses
 line up. What finds no match is new and shows as `unnamed`, so a diff between two releases holds what Habbo changed
 and no renames.
 
@@ -90,7 +91,7 @@ hash it is shown as.
 A name that is taken gets an underscore, and one that is settled stays unless the proposal has `"replace": true`.
 Whatever is not taken is listed.
 
-`locals --take` reads a list. `unnamed --json` gives the first four fields; a line is that of the declaration, and
+`locals --take` reads a list. `unnamed --json` gives each local with the first four fields; a line is that of the declaration, and
 moves when names are taken, so put all names for a file in one proposal.
 
 ```json
@@ -110,7 +111,8 @@ moves when names are taken, so put all names for a file in one proposal.
 Every four hours the `update` workflow looks at the sandbox and the hotels. The sandbox gets a release first;
 openclient speaks each hotel's own release with a protocol file, so it can be ahead of them. For a new build it opens a
 pull request here and one in openclient, both from the branch `habbo-<release id>`. The one here lists what changed,
-what to look at and how much has no name yet. To finish them:
+what to look at and, when nothing has to be settled, how much has no name yet. Its checks start with the first push to
+it. To finish them:
 
 1. Check out the branch in both repositories, and run `npm ci` and `node unbobba.mjs fetch` here.
 2. Settle what is marked, when the pull request has the label `conflicts`: files are marked like a git merge, and
@@ -133,7 +135,7 @@ were skipped, fetch those too and name them with `--via`: names carry better one
 | `lib/decode.mjs`, `lib/unscramble.mjs`                  | taking out what the build scrambles                                                     |
 | `lib/units.mjs`, `lib/import.mjs`, `lib/render.mjs`     | the bundle into one readable file per class or module                                   |
 | `lib/compile.mjs`, `lib/verify.mjs`                     | back into one program, and the comparison                                               |
-| `lib/align.mjs`, `lib/carry.mjs`                        | lining up two builds, and moving names between them                                     |
+| `lib/align.mjs`, `lib/alike.mjs`, `lib/carry.mjs`       | lining up two builds, and moving names between them                                     |
 | `lib/merge.mjs`, `lib/update.mjs`                       | merging a new release into the source                                                   |
 | `lib/scope.mjs`, `lib/locals.mjs`, `lib/localrules.mjs` | local variables: safe renames, stored names, and names from the code                    |
 | `lib/web-names.json`                                    | names the browser has itself, collected in Chrome; nothing is renamed to one of them    |

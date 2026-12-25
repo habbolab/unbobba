@@ -50,6 +50,9 @@ test('a download must be the release it says, from the same host, with the hash 
   await assert.rejects(take('9_a', from('app.asar', undefined)), /gives no sha256/);
   await assert.rejects(take('9_a', from('app.asar', 'f'.repeat(64))), /sha256 .*, expected f/);
   await assert.rejects(take('9_a', from('https://elsewhere.test/app.asar', 'f')), /another host/);
+  const elsewhere = await hotel(t, { '/app.asar': build('9_a') });
+  served['/moved.asar'] = { location: `${elsewhere}/app.asar` };
+  await assert.rejects(take('9_a', from('/moved.asar', sha(build('9_a')))), /another host/);
   await assert.rejects(take('9_a', { archive: build('8_a') }), /its archive holds 8_a/);
   await assert.rejects(take('9_a', {}, { sha256: 'f'.repeat(64) }), /sha256/);
   await assert.rejects(take('9_a', {}, { release: '9_b' }), /serves 9_a, not 9_b/);

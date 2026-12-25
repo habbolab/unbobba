@@ -31,7 +31,9 @@ jobs:
           repository: habbolab/gamedata
           ssh-key: ${{ secrets.GAMEDATA_DEPLOY_KEY }}
           path: gamedata
-      - run: node unbobba.mjs protocols gamedata/protocols
+      - id: protocols
+        run: node unbobba.mjs protocols gamedata/protocols
+        continue-on-error: true
         env:
           NODE_OPTIONS: --max-old-space-size=6144
       - name: Publish
@@ -41,6 +43,6 @@ jobs:
           git diff --cached --quiet && exit 0
           git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -q -m "Protocols $(date -u +%Y-%m-%d)"
           git push
-      - name: Fail when a site could not be read
-        if: steps.fetch.outcome == 'failure'
+      - name: Fail when a site or a release could not be read
+        if: steps.fetch.outcome == 'failure' || steps.protocols.outcome == 'failure'
         run: exit 1

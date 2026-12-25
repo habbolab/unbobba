@@ -149,3 +149,48 @@ test('a proposal that does not fit changes nothing', async (t) => {
     /both proposed as a/,
   );
 });
+
+test('a top-level name that a local in the source has gets an underscore', async (t) => {
+  const dir = scratch(t);
+  const [vendor, tree] = [join(dir, 'vendor'), join(dir, 'tree')];
+  const names = { release: '1_test', classes: {}, members: {} };
+  await importRelease({ release: vendor, names, out: tree });
+  const file = join(tree, 'code', 'unsorted/_i00000000000009.js');
+  writeFileSync(file, readFileSync(file, 'utf8').replace('(a)', '(offset)').replace('return a', 'return offset'));
+  const report = await applyProposal({
+    tree,
+    names,
+    release: vendor,
+    proposal: { classes: { f: { name: 'offset' } } },
+  });
+  assert.equal(report.names.classes.f.name, 'offset_');
+});
+
+test('a proposal lists what it can not take: another release, settled, or taken in the class', async (t) => {
+  const dir = temporary(t);
+  const script = bundle({ extra: '#e=1;#t=2;sum(){return this.#e+this.#t}' });
+  const vendor = release(join(dir, 'vendor'), script);
+  const tree = join(dir, 'tree');
+  const names = { ...NAMES, members: { ...NAMES.members, _r00000000000003: '_r99999999999999' } };
+  await importRelease({ release: vendor, names, out: tree });
+  const { names: next, skipped } = await applyProposal({
+    tree,
+    names,
+    release: vendor,
+    proposal: {
+      members: { _r99999999999999: 'BASE', _r12345678901234: 'lost' },
+      ids: { _i12345678901234: 'lost' },
+      privates: { Counter: { e: 't', t: 'total' } },
+    },
+  });
+  assert.equal(next.members._r00000000000003, 'BASE', 'a hash of an older release the source still shows');
+  assert.equal(next.members._r12345678901234, undefined);
+  assert.equal(next.ids._i12345678901234, undefined);
+  assert.deepEqual(next.privates, { A: { t: 'total' } });
+  assert.deepEqual(skipped, [
+    'member _r12345678901234: not in this release',
+    'id _i12345678901234: not in this release',
+    'private Counter.e: t is taken',
+  ]);
+  assert.deepEqual(verifyTree({ release: vendor, names: next, tree }), []);
+});

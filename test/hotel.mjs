@@ -36,6 +36,7 @@ export async function hotel(t, served) {
   const server = createServer((req, res) => {
     const body = served[req.url];
     if (body === undefined) return res.writeHead(404).end();
+    if (body.location) return res.writeHead(302, body).end();
     res.writeHead(200).end(body);
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));

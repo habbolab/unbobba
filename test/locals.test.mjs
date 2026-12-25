@@ -116,3 +116,18 @@ test('a refused name for a local leaves the name it has in names.json', async (t
   assert.deepEqual(locals, { 'a.js': { 'A.f': { '0:e': 'amount' } } });
   assert.match(readFileSync(join(code, 'a.js'), 'utf8'), /f\(amount\)/);
 });
+
+test('a proposal without a name is refused, and a file that does not parse leaves the others alone', async (t) => {
+  const dir = scratch(t);
+  const text = 'var A = class { f(e) { return e; } };\n';
+  writeFileSync(join(dir, 'A.js'), text);
+  writeFileSync(join(dir, 'B.js'), '<<<<<<< ours\n');
+  const bare = await nameAsProposed({ code: dir, proposal: [{ file: 'A.js', old: 'e' }], locals: {} });
+  assert.equal(bare.refused[0].reason, 'needs old and new');
+  const proposal = [
+    { file: 'A.js', old: 'e', new: 'value' },
+    { file: 'B.js', old: 'e', new: 'value' },
+  ];
+  await assert.rejects(nameAsProposed({ code: dir, proposal, locals: {} }), /^Error: B\.js: /);
+  assert.equal(readFileSync(join(dir, 'A.js'), 'utf8'), text);
+});

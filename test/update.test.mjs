@@ -260,3 +260,14 @@ test('a file whose local names do not come off is a conflict, not a crash', asyn
   });
   assert.match(result.report.conflicts.join(), /Counter\.js: not merged, for its local names do not come off/);
 });
+
+test('a class name the new release uses itself is a conflict, not a crash', async (t) => {
+  const dir = scratch(t);
+  const before = release(join(dir, 'old'), bundle());
+  const after = release(join(dir, 'new'), bundle({ ...NEW, extra: 'of(Counter){return Counter}' }), '2_test');
+  const tree = join(dir, 'tree');
+  await importRelease({ release: before, names: NAMES, out: tree });
+  const result = await update({ tree, names: NAMES, oldRelease: before, newRelease: after, work: join(dir, 'work') });
+  assert.match(result.report.conflicts[0], /Counter is a name of the new release itself/);
+  assert.equal(result.names.classes.q, undefined);
+});
