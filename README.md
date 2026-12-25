@@ -121,8 +121,17 @@ it. To finish them:
 3. Give names until `node unbobba.mjs unnamed` says `0 without a name`. Look at the notes in the report too: they
    list locals that hold another value now.
 4. Run `node unbobba.mjs verify` here, and `npm test` and `npm run build` in openclient.
-5. Commit and push both branches, and squash both pull requests when their checks pass. That leaves one commit in
-   openclient with exactly what is new, and starts its release.
+5. Put your work into the commit that is there, with yourself as co-author, and push both branches:
+
+   ```sh
+   git add -A
+   git commit --amend -m "Update to Habbo <n>" -m "Co-authored-by: <name> <<email>>"
+   git push --force-with-lease
+   ```
+
+6. When the checks of both pass, move `main` to that commit with `git push origin HEAD:main`, unbobba first. That closes
+   the pull requests as merged, leaves one commit in openclient with exactly what is new, and starts its release. When
+   `main` has moved on, run `git rebase origin/main` and push the branch again first.
 
 By hand it is the same, starting with `node unbobba.mjs fetch` and `node unbobba.mjs update latest`. When releases
 were skipped, fetch those too and name them with `--via`: names carry better one release at a time.

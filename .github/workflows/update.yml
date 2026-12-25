@@ -87,7 +87,7 @@ jobs:
         env:
           RELEASE: ${{ steps.plan.outputs.release }}
         run: |
-          commit() { git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Update to Habbo ${RELEASE%%_*}"; }
+          commit() { git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Update to Habbo ${RELEASE%%_*}"; }
           git add names.json state.json && commit
           git bundle create out/unbobba.bundle HEAD^..HEAD
           cd openclient
