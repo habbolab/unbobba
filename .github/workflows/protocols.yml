@@ -33,6 +33,7 @@ jobs:
           repository: habbolab/gamedata
           path: gamedata
           persist-credentials: false
+      - run: node unbobba.mjs releases gamedata/releases.json
       - id: protocols
         run: node unbobba.mjs protocols gamedata/protocols
         continue-on-error: true
@@ -51,7 +52,7 @@ jobs:
         env:
           TOKEN: ${{ steps.bot.outputs.token }}
         run: |
-          git add protocols
+          git add protocols releases.json
           git diff --cached --quiet && exit 0
           git -c user.name='habbolab[bot]' -c user.email='373552658+habbolab[bot]@users.noreply.github.com' commit -q -m "Protocols $(date -u +%Y-%m-%d)"
           git push "https://x-access-token:$TOKEN@github.com/habbolab/gamedata" HEAD:main

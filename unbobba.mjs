@@ -4,7 +4,9 @@ import * as commands from './lib/commands.mjs';
 
 const USAGE = `usage: node unbobba.mjs <command>     (works on the openclient checkout in OC_REPO, else ../openclient)
 
-  fetch [<site>...]                          unpack the release state.json pins and every new one the sites serve
+  fetch [<site>...] [--release <id>]         unpack the release state.json pins, every new one the sites serve, and one from
+                                             the list in gamedata
+  releases <file>                            add the releases in vendor/ to a list, with where to get them
   latest                                     print the newest release any site serves
   update <release|latest> [--via <r>,<r>]    merge a release into src/, or with latest the newest any site serves; names
                                              are carried through each release of --via in turn; exits 2 on conflicts
@@ -25,7 +27,8 @@ A release is its number (148) or its full id (148_classic-js-d45bb3b9dc94).`;
 const text = { type: 'string' };
 const flag = { type: 'boolean' };
 const COMMANDS = {
-  fetch: { run: commands.fetch, most: Infinity },
+  fetch: { run: commands.fetch, most: Infinity, options: { release: text } },
+  releases: { run: commands.releases, least: 1 },
   latest: { run: commands.latest },
   update: { run: commands.update, least: 1, options: { via: text, 'dry-run': flag, force: flag } },
   verify: { run: commands.verify },

@@ -59,7 +59,9 @@ jobs:
           path: openclient
           persist-credentials: false
       - if: steps.plan.outputs.release
-        run: node unbobba.mjs fetch
+        run: node unbobba.mjs fetch --release "$RELEASE"
+        env:
+          RELEASE: ${{ steps.plan.outputs.release }}
       - name: Update
         if: steps.plan.outputs.release
         id: update

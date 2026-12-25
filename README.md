@@ -21,11 +21,13 @@ node unbobba.mjs fetch
 node unbobba.mjs verify
 ```
 
-| Variable       | Default         | What it is                                               |
-| -------------- | --------------- | -------------------------------------------------------- |
-| `OC_REPO`      | `../openclient` | the openclient checkout whose `src/` is read and written |
-| `OC_VENDOR`    | `vendor`        | where releases are unpacked, one folder per build        |
-| `UNBOBBA_HOME` | this folder     | where `names.json`, `state.json` and `.data/` are        |
+| Variable           | Default              | What it is                                               |
+| ------------------ | -------------------- | -------------------------------------------------------- |
+| `OC_REPO`          | `../openclient`      | the openclient checkout whose `src/` is read and written |
+| `OC_VENDOR`        | `vendor`             | where releases are unpacked, one folder per build        |
+| `UNBOBBA_RELEASES` | the list in gamedata | where `fetch --release` looks a release up               |
+| `UNBOBBA_RELEASES` | the list in gamedata | where `fetch --release` looks a release up               |
+| `UNBOBBA_HOME`     | this folder          | where `names.json`, `state.json` and `.data/` are        |
 
 ## How it works
 
@@ -46,20 +48,21 @@ and no renames.
 
 ## Commands
 
-| Command                                                  | What it does                                                                                                        |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `fetch [<site>...]`                                      | unpacks the release `state.json` pins and every new one the sites serve; exits with 1 when one could not be read    |
-| `latest`                                                 | prints the newest release any site serves                                                                           |
-| `update <release> [--via <a>,<b>] [--dry-run] [--force]` | moves `src/`, `names.json` and `state.json` to a release, or to the newest with `latest`; exits with 2 on conflicts |
-| `verify`                                                 | proves the import of the active release, and lists what `src/` changes against it                                   |
-| `patches`                                                | lists the patches marked in `src/code`                                                                              |
-| `unnamed [--json]`                                       | lists what `src/code` still calls by a name of the vendor's build; exits with 1 when there is any                   |
-| `names <proposal.json>`                                  | takes names for classes, members, functions and top-level variables, and renames them in `src/`                     |
-| `locals <path>...`                                       | names the locals in a file or folder of `src/code` that have no name yet, from the code itself                      |
-| `locals --take <proposal.json>`                          | takes names for locals; exits with 2 when one is refused, with the reason                                           |
-| `import <release> --out <dir> [--names <file>]`          | writes a release as an untouched source tree                                                                        |
-| `protocol <release> [--via <a>,<b>]`                     | writes `src/protocols/<n>.json`                                                                                     |
-| `protocols [<dir>]`                                      | writes `<n>.json` for every release in `vendor/`, into `../gamedata/protocols` unless told otherwise                |
+| Command                                                  | What it does                                                                                                                                     |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `fetch [<site>...] [--release <id>]`                     | unpacks the release `state.json` pins, every new one the sites serve, and one from the list in gamedata; exits with 1 when one could not be read |
+| `releases <file>`                                        | adds the releases in `vendor/` to such a list                                                                                                    |
+| `latest`                                                 | prints the newest release any site serves                                                                                                        |
+| `update <release> [--via <a>,<b>] [--dry-run] [--force]` | moves `src/`, `names.json` and `state.json` to a release, or to the newest with `latest`; exits with 2 on conflicts                              |
+| `verify`                                                 | proves the import of the active release, and lists what `src/` changes against it                                                                |
+| `patches`                                                | lists the patches marked in `src/code`                                                                                                           |
+| `unnamed [--json]`                                       | lists what `src/code` still calls by a name of the vendor's build; exits with 1 when there is any                                                |
+| `names <proposal.json>`                                  | takes names for classes, members, functions and top-level variables, and renames them in `src/`                                                  |
+| `locals <path>...`                                       | names the locals in a file or folder of `src/code` that have no name yet, from the code itself                                                   |
+| `locals --take <proposal.json>`                          | takes names for locals; exits with 2 when one is refused, with the reason                                                                        |
+| `import <release> --out <dir> [--names <file>]`          | writes a release as an untouched source tree                                                                                                     |
+| `protocol <release> [--via <a>,<b>]`                     | writes `src/protocols/<n>.json`                                                                                                                  |
+| `protocols [<dir>]`                                      | writes `<n>.json` for every release in `vendor/`, into `../gamedata/protocols` unless told otherwise                                             |
 
 Run them as `node unbobba.mjs <command>`. A release is its number (`148`) or its full id
 (`148_classic-js-d45bb3b9dc94`); the number stands for the build fetched last. Every download must come from the host
@@ -108,12 +111,20 @@ moves when names are taken, so put all names for a file in one proposal.
 
 ## A new Habbo release
 
-Every ten minutes the `watch` workflow looks at the sandbox and the hotels. It starts `protocols` for a build gamedata has no
-protocol of, and `update` for a build newer than `state.json`. The sandbox gets a release first;
-openclient speaks each hotel's own release with a protocol file, so it can be ahead of them. For a new build it opens a
-pull request here and one in openclient, both from the branch `habbo-<release id>`. The one here lists what changed,
-what to look at and, when nothing has to be settled, how much has no name yet. The one
-in openclient links to it. To finish them:
+The `watch` workflow looks at the sandbox and the hotels every ten minutes, or when GitHub gets to it. It starts
+`protocols` for a build that is new, and `update` for the next build after the one in `state.json`. The sandbox gets a
+release first; openclient speaks each hotel's own release with a protocol file, so it can be ahead of them.
+
+`update` opens a pull request here and one in openclient, both from the branch `habbo-<release id>`. The one here lists
+what changed, what to look at and, when nothing has to be settled, how much has no name yet. The one in openclient links
+to it.
+
+There is one update at a time, in the order of the releases, so each shows what one release changed. A release that
+comes out in the meantime waits in the [list in gamedata](https://github.com/habbolab/gamedata/blob/main/releases.json),
+also when no site serves it any more, and starts when the one before it is on `main`. Closing a pull request without
+merging it leaves that release out.
+
+To finish them:
 
 1. Check out the branch in both repositories, and run `npm ci` and `node unbobba.mjs fetch` here.
 2. Settle what is marked, when the pull request has the label `conflicts`: files are marked like a git merge, and
@@ -129,9 +140,10 @@ in openclient links to it. To finish them:
    git push --force-with-lease
    ```
 
-6. When the checks of both pass, move `main` to that commit with `git push origin HEAD:main`, unbobba first. That closes
-   the pull requests as merged, leaves one commit in openclient with exactly what is new, and starts its release. When
-   `main` has moved on, run `git rebase origin/main` and push the branch again first.
+6. When the checks of both pass, move `main` to that commit with `git push origin HEAD:main`, in openclient first and
+   then here, which starts the next update. That closes the pull requests as merged, leaves one commit in openclient
+   with exactly what is new, and starts its release. When `main` has moved on, run `git rebase origin/main` and push
+   the branch again first.
 
 By hand it is the same, starting with `node unbobba.mjs fetch` and `node unbobba.mjs update latest`. When releases
 were skipped, fetch those too and name them with `--via`: names carry better one release at a time.
@@ -166,12 +178,12 @@ were skipped, fetch those too and name them with `--via`: names carry better one
 
 ## Workflows
 
-| Workflow    | When                           | What it does                                                                                                   |
-| ----------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `check`     | every push and pull request    | formatting and tests                                                                                           |
-| `watch`     | every ten minutes              | starts the two below when a site serves something new; `update` only when the variable `AUTO_UPDATE` is `true` |
-| `protocols` | started by `watch`, or by hand | protocol files into gamedata                                                                                   |
-| `update`    | started by `watch`, or by hand | the pull requests described above                                                                              |
+| Workflow    | When                                   | What it does                                                                                                   |
+| ----------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `check`     | every push and pull request            | formatting and tests                                                                                           |
+| `watch`     | every ten minutes, and after an update | starts the two below when a site serves something new; `update` only when the variable `AUTO_UPDATE` is `true` |
+| `protocols` | started by `watch`, or by hand         | protocol files into gamedata                                                                                   |
+| `update`    | started by `watch`, or by hand         | the pull requests described above                                                                              |
 
 `protocols` and `update` push as a GitHub App that may write code and pull requests: its client id is the variable
 `BOT_CLIENT_ID`, its private key the secret `BOT_KEY`.

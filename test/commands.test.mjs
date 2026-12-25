@@ -155,3 +155,23 @@ test('fetch takes the pinned release and the sites, and exits with 1 when one of
     assert.deepEqual(listReleases(bad.vendor), ['1_test', '2_test', '7_a']);
   }
 });
+
+test('a release no site serves any more is fetched from the list of releases', async (t) => {
+  const served = {};
+  const base = await hotel(t, served);
+  site(served, base, '8_a');
+  process.env.UNBOBBA_RELEASES = `${base}/releases.json`;
+  t.after(() => delete process.env.UNBOBBA_RELEASES);
+  const { home, unbobba, vendor } = await setUp(t);
+  assert.equal((await unbobba('fetch', base)).status, 0);
+  const list = join(home, 'releases.json');
+  assert.match((await unbobba('releases', list)).stdout, /added: 8_a/);
+  const entry = { source: `${base}/clients/8_a/native-release.json`, sha256: sha(build('8_a')) };
+  assert.deepEqual(JSON.parse(readFileSync(list, 'utf8')), { '8_a': entry });
+  served['/releases.json'] = readFileSync(list, 'utf8');
+  site(served, base, '9_a');
+  rmSync(join(vendor, '8_a'), { recursive: true });
+  assert.equal((await unbobba('fetch', base, '--release', '8_a')).status, 0);
+  assert.ok(listReleases(vendor).includes('8_a'));
+  assert.match((await unbobba('fetch', base, '--release', '7_a')).stderr, /7_a is not in/);
+});
