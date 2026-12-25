@@ -7,16 +7,37 @@ import { fileURLToPath } from 'node:url';
 import { readHab, writeHab } from '../lib/hab.mjs';
 
 const here = fileURLToPath(new URL('..', import.meta.url));
-const generated = join(here, 'vendor', JSON.parse(readFileSync(join(here, 'state.json'), 'utf8')).active, 'generated');
+const generated = join(here, 'vendor', JSON.parse(readFileSync(join(here, 'state.json'), 'utf8')).release, 'generated');
 
 function handMade() {
   const text = Buffer.from('<x>'.repeat(200));
   const noise = Buffer.from(Array.from({ length: 64 }, (_, i) => (i * 97 + 13) & 0xff));
   const packed = deflateSync(text);
-  const index = { format: 'hab', version: 1, name: 'Sample', manifest: '<library/>', entries: [
-    { name: 'a_xml', mimeType: 'text/xml', offset: 0, storedLength: packed.length, originalLength: text.length, compression: 'deflate' },
-    { name: 'b_bin', mimeType: 'application/octet-stream', offset: packed.length, storedLength: noise.length, originalLength: noise.length, compression: 'none', params: { source: 'b.bin' } },
-  ] };
+  const index = {
+    format: 'hab',
+    version: 1,
+    name: 'Sample',
+    manifest: '<library/>',
+    entries: [
+      {
+        name: 'a_xml',
+        mimeType: 'text/xml',
+        offset: 0,
+        storedLength: packed.length,
+        originalLength: text.length,
+        compression: 'deflate',
+      },
+      {
+        name: 'b_bin',
+        mimeType: 'application/octet-stream',
+        offset: packed.length,
+        storedLength: noise.length,
+        originalLength: noise.length,
+        compression: 'none',
+        params: { source: 'b.bin' },
+      },
+    ],
+  };
   const json = Buffer.from(JSON.stringify(index));
   const head = Buffer.alloc(20);
   head.write('HAB\0', 0, 'latin1');
@@ -32,7 +53,10 @@ test('a bundle reads into its metadata and entries and writes back byte for byte
   const { bytes, text, noise } = handMade();
   const bundle = readHab(bytes);
   assert.deepEqual(bundle.meta, { format: 'hab', version: 1, name: 'Sample', manifest: '<library/>' });
-  assert.deepEqual(bundle.entries.map((e) => e.name), ['a_xml', 'b_bin']);
+  assert.deepEqual(
+    bundle.entries.map((e) => e.name),
+    ['a_xml', 'b_bin'],
+  );
   assert.deepEqual(bundle.entries[0].data, text);
   assert.deepEqual(bundle.entries[1].data, noise);
   assert.deepEqual(bundle.entries[1].params, { source: 'b.bin' });
@@ -53,10 +77,13 @@ test('a broken bundle is refused', () => {
   assert.throws(() => readHab(bytes.subarray(0, bytes.length - 1)), /length/);
 });
 
-test('every source bundle round-trips with the same metadata and entries', { skip: !existsSync(generated) && 'no source release unpacked' }, () => {
-  for (const f of readdirSync(generated).filter((n) => n.endsWith('.hab'))) {
-    const read = readHab(readFileSync(join(generated, f)));
-    assert.deepEqual(readHab(writeHab(read)), read, f);
-  }
-});
-
+test(
+  'every source bundle round-trips with the same metadata and entries',
+  { skip: !existsSync(generated) && 'no source release unpacked' },
+  () => {
+    for (const f of readdirSync(generated).filter((n) => n.endsWith('.hab'))) {
+      const read = readHab(readFileSync(join(generated, f)));
+      assert.deepEqual(readHab(writeHab(read)), read, f);
+    }
+  },
+);

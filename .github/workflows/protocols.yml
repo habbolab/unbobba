@@ -2,7 +2,7 @@ name: protocols
 
 on:
   schedule:
-    - cron: "47 */4 * * *"
+    - cron: '47 */4 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -16,22 +16,22 @@ jobs:
   protocols:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npm test
       - id: fetch
-        run: node tools.mjs fetch
+        run: node unbobba.mjs fetch
         continue-on-error: true
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: habbolab/gamedata
           ssh-key: ${{ secrets.GAMEDATA_DEPLOY_KEY }}
           path: gamedata
-      - run: node tools.mjs protocols gamedata/protocols
+      - run: node unbobba.mjs protocols gamedata/protocols
         env:
           NODE_OPTIONS: --max-old-space-size=6144
       - name: Publish

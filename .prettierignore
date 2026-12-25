@@ -1,0 +1,7 @@
+names.json
+lib/web-names.json
+package-lock.json
+vendor/
+.data/
+openclient/
+gamedata/

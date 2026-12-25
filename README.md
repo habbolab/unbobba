@@ -2,136 +2,163 @@
 
 Habbo scrambles its client; this makes it readable again.
 
-The tools behind [openclient](https://github.com/habbolab/openclient). They turn Habbo's bundled HTML5 client into
-openclient's readable source tree, prove that tree compiles back to the vendor's program, carry the source and its
-names to each new Habbo release, and write the protocol files the [gamedata
-copy](https://github.com/habbolab/gamedata) publishes.
+unbobba turns Habbo's bundled HTML5 client into the source of [openclient](https://github.com/habbolab/openclient),
+proves that source compiles back to the vendor's program, and moves it to every new Habbo release with all its names
+and patches. It also writes the protocol files that [gamedata](https://github.com/habbolab/gamedata) publishes.
 
-Nothing from Habbo is in this repository. Vendor releases are downloaded into `vendor/`, which git ignores.
+There is no Habbo code in this repository. Releases are downloaded into `vendor/`, which git ignores.
+
+## Setup
+
+You need Node 22 or newer, git, and an openclient checkout next to this one.
+
+```sh
+git clone https://github.com/habbolab/openclient
+git clone https://github.com/habbolab/unbobba
+cd unbobba
+npm ci
+node unbobba.mjs fetch
+node unbobba.mjs verify
+```
+
+| Variable       | Default         | What it is                                               |
+| -------------- | --------------- | -------------------------------------------------------- |
+| `OC_REPO`      | `../openclient` | the openclient checkout whose `src/` is read and written |
+| `OC_VENDOR`    | `vendor`        | where releases are unpacked, one folder per build        |
+| `UNBOBBA_HOME` | this folder     | where `names.json`, `state.json` and `.data/` are        |
 
 ## How it works
 
 **Unscramble.** Habbo's build hides strings in tables, moves operations into objects with random keys, cuts functions
 into shuffled switch cases, copies its name helper into many modules and salts some error texts, all different every
-release. `lib/decode.mjs` and `lib/unscramble.mjs` take that out first, so neither the source nor a diff shows it.
+release. That is taken out first, so neither the source nor a diff shows it. The code is only read, never run.
 
-**Name.** A variable, member or class goes by the name in `names.json`. `unnamed` lists everything that has none.
+**Name.** Every variable, class and member goes by its name in `names.json`. `unnamed` lists what has none.
 
-**Prove.** `verify` imports the release with those names, compiles it back and compares it with the unscrambled bundle.
+**Prove.** `verify` imports the release with those names, compiles it back and compares it with the unscrambled
+bundle. It then lists where `src/` differs from that import, which should be openclient's own files and patches.
 
-**Carry.** `update` lines the old and the new bundle up. A class or function that did not change gives its names for
-certain. In code that changed, a member keeps its name only when it is still used the same way, and a local only when
-most of its uses line up. What finds no match is new and shows as `unnamed`, so a diff between two releases holds what
-Habbo changed and no renames.
-
-## Setup
-
-You need Node 22 or newer and git.
-
-```sh
-npm ci
-npm test
-node tools.mjs fetch
-```
-
-The tools work on an openclient checkout next to this one (`../openclient`). Two environment variables change that:
-
-| Variable | Default | What it is |
-|---|---|---|
-| `OC_REPO` | `../openclient` | the openclient checkout whose `src/` the tools read and write |
-| `OC_VENDOR` | `vendor` | where vendor releases are unpacked, one folder per release |
-
-## Files
-
-| File | What is in it |
-|---|---|
-| `tools.mjs` | the command line |
-| `lib/` | unscramble, import, compile, verify, update, protocol and fetch |
-| `state.json` | the release `src/` is on: `active` (its major number), `source` (its `native-release.json` on Habbo's CDN) and `sha256` (of its `app.asar`) |
-| `names.json` | the names `src/` uses instead of the vendor's, for the active release |
-| `vendor/<n>/` | release `<n>` as unpacked from its `app.asar`: `release-manifest.json`, `native-release.json`, `habbo-air/HabboAirLauncher.app.js`, `generated/*.hab` and `local_include/*.hab` |
-| `.data/` | scratch space: the pristine import, update work and dry runs |
-| `icons.mjs` | draws the icons of the built-in and store extensions from client assets |
-| `live-check.md` | the manual check before a release of openclient |
-
-`names.json` holds one map per namespace, each from the vendor's name to openclient's:
-
-| Key | Vendor name | Example |
-|---|---|---|
-| `release` | the full release id the names belong to | `147_classic-js-0922c19fdb53` |
-| `classes` | a top-level class variable, to its name and folder in `src/code` | `"$0e": {"name": "NewNavigatorPreferencesParser", "dir": "game/..."}` |
-| `bindings` | any other top-level variable | `"U": "__esm"` |
-| `members` | a hashed member name `_r…` | `"_r0003c7e81d7275": "hasBlockingWindow"` |
-| `ids` | a hashed class id `_i…` | `"_i001783fa47ae08": "SubmitRoomToCompetitionMessageComposer"` |
-| `privates` | the `#private` fields of a class | `"Ict": {"e": "socketDataListeners"}` |
-| `locals` | local variables, by file, enclosing function and `<position>:<vendor name>` | `"game/x/Y.js": {"Y.parse": {"0:e": "wrapper"}}` |
+**Carry.** `update` lines the old and the new bundle up. Code that did not change gives its names for certain. In code
+that changed, a member keeps its name only when it is still used the same way, and a local only when most of its uses
+line up. What finds no match is new and shows as `unnamed`, so a diff between two releases holds what Habbo changed
+and no renames.
 
 ## Commands
 
-| Command | What it does |
-|---|---|
-| `node tools.mjs verify` | imports the active release, proves it compiles back to the vendor's program and bundles, and lists what `src/` changes against it |
-| `node tools.mjs patches` | lists the patches marked in `src/code` |
-| `node tools.mjs update <n> [--via <a>,<b>] [--dry-run] [--force]` | moves `src/`, `names.json` and `state.json` to release `<n>`, or with `latest` to the newest any site serves; exits with 2 on conflicts |
-| `node tools.mjs import <n> --out <dir> [--names <file>]` | writes release `<n>` as an untouched source tree |
-| `node tools.mjs names <proposal.json>` | takes proposed names into `names.json` and renames them in `src/` |
-| `node tools.mjs locals <path>… [--as3 <dir>]` | names the locals in `src/code/<path>` that have no name yet, from the code itself |
-| `node tools.mjs locals --take <proposal.json>` | takes proposed names `[{file, function, line, old, new}]` and refuses unsafe ones with the reason |
-| `node tools.mjs unnamed [--json]` | lists what `src/code` still calls by a name of the vendor's build; exits with 1 when there is any |
-| `node tools.mjs fetch [<site>…]` | unpacks the release `state.json` pins, then every new release the sites serve |
-| `node tools.mjs protocol <n> [--via <a>,<b>]` | writes `src/protocols/<n>.json` for release `<n>` |
-| `node tools.mjs protocols [<dir>]` | writes `<dir>/<n>.json` for the active release, every release a hotel runs and every release in `vendor/` |
+| Command                                                  | What it does                                                                                                        |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `fetch [<site>...]`                                      | unpacks the release `state.json` pins and every new one the sites serve; exits with 1 when one could not be read    |
+| `latest`                                                 | prints the newest release any site serves                                                                           |
+| `update <release> [--via <a>,<b>] [--dry-run] [--force]` | moves `src/`, `names.json` and `state.json` to a release, or to the newest with `latest`; exits with 2 on conflicts |
+| `verify`                                                 | proves the import of the active release, and lists what `src/` changes against it                                   |
+| `patches`                                                | lists the patches marked in `src/code`                                                                              |
+| `unnamed [--json]`                                       | lists what `src/code` still calls by a name of the vendor's build; exits with 1 when there is any                   |
+| `names <proposal.json>`                                  | takes names for classes, members, functions and top-level variables, and renames them in `src/`                     |
+| `locals <path>...`                                       | names the locals in a file or folder of `src/code` that have no name yet, from the code itself                      |
+| `locals --take <proposal.json>`                          | takes names for locals; exits with 2 when one is refused, with the reason                                           |
+| `import <release> --out <dir> [--names <file>]`          | writes a release as an untouched source tree                                                                        |
+| `protocol <release> [--via <a>,<b>]`                     | writes `src/protocols/<n>.json`                                                                                     |
+| `protocols [<dir>]`                                      | writes `<n>.json` for every release in `vendor/`, into `../gamedata/protocols` unless told otherwise                |
 
-`fetch` reads `https://sandbox.habbo.com` and `https://www.habbo.com` unless given sites. It checks every archive
-against the sha256 its `native-release.json` gives, and exits with 1 when a site could not be read. A new build of a
-major number already in `vendor/` replaces it, except for the active release: `src/` is on that exact build, so it
-stays and `fetch` prints a warning.
+Run them as `node unbobba.mjs <command>`. A release is its number (`148`) or its full id
+(`148_classic-js-d45bb3b9dc94`); the number stands for the build fetched last. Every download must come from the host
+that describes it and match the sha256 given there.
 
-`update` refuses to run on uncommitted changes in `src/`, `names.json` or `state.json`, because it rewrites them in
-place and git is the only undo. `--dry-run` merges into a copy in `.data/dry-run` and changes nothing; `--force`
-runs anyway.
+`locals` also takes `--as3 <dir>`, a folder of decompiled sources of the old ActionScript client, to name parameters
+after their types there.
+
+`update` merges into a copy and puts that in place of `src/` when it is done, so a failed run changes nothing. It
+refuses to run on uncommitted changes, because only git can undo it:
+`git restore src && git clean -fd src` in openclient, and `git restore names.json state.json` here.
+
+## Giving names
+
+`names` reads this. Give a class by the name it is shown as or by its variable in the bundle, everything else by the
+hash it is shown as.
+
+```json
+{
+  "classes": {
+    "_i13a16cf3c55209": { "name": "SwitchAvatarMessageComposer", "dir": "game/communication/messages/outgoing/avatar" }
+  },
+  "members": { "_r5c4035139c041f": "_currentAvatarId" },
+  "ids": { "_icd8a08beaeefc6": "updateScrollbarVisibility" },
+  "privates": { "SocketConnection": { "e": "socket" } }
+}
+```
+
+A name that is taken gets an underscore, and one that is settled stays unless the proposal has `"replace": true`.
+Whatever is not taken is listed.
+
+`locals --take` reads a list. `unnamed --json` gives the first four fields; a line is that of the declaration, and
+moves when names are taken, so put all names for a file in one proposal.
+
+```json
+[
+  {
+    "file": "game/room/RoomEngine.js",
+    "function": "RoomEngine.getRoomId",
+    "line": 612,
+    "old": "t",
+    "new": "separatorIndex"
+  }
+]
+```
 
 ## A new Habbo release
 
-1. Fetch it: `node tools.mjs fetch`. It lands in `vendor/<n>`.
-2. Commit or stash everything in openclient's `src/` and in this repository.
-3. Try the merge: `node tools.mjs update <n> --dry-run`. Read the notes and conflicts; the merged tree is in
-   `.data/dry-run`.
-4. If releases were skipped since the active one, fetch them too and carry the names through them:
-   `--via <a>,<b>`. Names carry better one release at a time.
-5. Run it: `node tools.mjs update <n>`. This merges every file three ways (the old release, `src/`, the new
-   release), writes `names.json`, and points `state.json` at release `<n>` and its source on Habbo's CDN.
-6. Settle each `CONFLICT` by hand. Conflicts in files are marked like a git merge; name conflicts are listed.
-   If the vendor changed its start page, see whether `src/index.html` must follow.
-7. Check the patches are all still there: `node tools.mjs patches`.
-8. Prove the result: `node tools.mjs verify`.
-9. Name what is new: `node tools.mjs unnamed` lists it. Classes, members and top-level variables go in with `names`,
-   locals with `locals --take`. Look at the notes of the update too: they list locals that now hold another value.
-10. In openclient: `npm test` and `npm run build`. Then go through `live-check.md` in this repository on your own
-   account.
-11. Commit openclient, then `names.json` and `state.json` here. The protocols job fetches the new active release
-    from the source `state.json` pins.
+Every four hours the `update` workflow looks at the sandbox and the hotels. The sandbox gets a release first;
+openclient speaks each hotel's own release with a protocol file, so it can be ahead of them. For a new build it opens a
+pull request here and one in openclient, both from the branch `habbo-<release id>`. The one here lists what changed,
+what to look at and how much has no name yet. To finish them:
 
-To undo an update before committing: `git restore src` in openclient and `git restore names.json state.json` here.
+1. Check out the branch in both repositories, and run `npm ci` and `node unbobba.mjs fetch` here.
+2. Settle what is marked, when the pull request has the label `conflicts`: files are marked like a git merge, and
+   names are in the report. Then run `node unbobba.mjs locals <file>` for each to put its local names back.
+3. Give names until `node unbobba.mjs unnamed` says `0 without a name`. Look at the notes in the report too: they
+   list locals that hold another value now.
+4. Run `node unbobba.mjs verify` here, and `npm test` and `npm run build` in openclient.
+5. Commit and push both branches, and squash both pull requests when their checks pass. That leaves one commit in
+   openclient with exactly what is new, and starts its release.
 
-## CI
+By hand it is the same, starting with `node unbobba.mjs fetch` and `node unbobba.mjs update latest`. When releases
+were skipped, fetch those too and name them with `--via`: names carry better one release at a time.
 
-| Workflow | When | What it does |
-|---|---|---|
-| `check` | every push and pull request | `npm ci` and `npm test` |
-| `update` | by hand, and every four hours when the repository variable `AUTO_UPDATE` is `true` | `fetch`, `update latest`, `verify`, and openclient's tests and build; pushes both repositories when all of it passes, with the `OPENCLIENT_DEPLOY_KEY` deploy key |
-| `protocols` | every four hours, and by hand | tests, `fetch`, then `protocols` into a checkout of habbolab/gamedata, and pushes any change with the `GAMEDATA_DEPLOY_KEY` deploy key |
+## Files
 
-The sandbox gets a release before the hotels do. openclient speaks each hotel's own release with a protocol file, so it can
-be ahead of them.
+| File                                                    | What is in it                                                                           |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `unbobba.mjs`                                           | the command line                                                                        |
+| `lib/commands.mjs`                                      | the commands                                                                            |
+| `lib/decode.mjs`, `lib/unscramble.mjs`                  | taking out what the build scrambles                                                     |
+| `lib/units.mjs`, `lib/import.mjs`, `lib/render.mjs`     | the bundle into one readable file per class or module                                   |
+| `lib/compile.mjs`, `lib/verify.mjs`                     | back into one program, and the comparison                                               |
+| `lib/align.mjs`, `lib/carry.mjs`                        | lining up two builds, and moving names between them                                     |
+| `lib/merge.mjs`, `lib/update.mjs`                       | merging a new release into the source                                                   |
+| `lib/scope.mjs`, `lib/locals.mjs`, `lib/localrules.mjs` | local variables: safe renames, stored names, and names from the code                    |
+| `lib/web-names.json`                                    | names the browser has itself, collected in Chrome; nothing is renamed to one of them    |
+| `state.json`                                            | the release `src/` is on, with its address on Habbo's CDN and the sha256 of its archive |
+| `names.json`                                            | the names, for that release                                                             |
 
-The update job stops at the first conflict or failing test and pushes nothing. Its summary lists what still needs a name;
-the client works without those names.
+`names.json` holds one map per kind, from the vendor's name to openclient's:
 
-The protocols job needs the active release to carry names to every other release. `vendor/` is not committed, so
-`fetch` downloads the active release from the address `state.json` pins. Habbo keeps old releases on its CDN under
-versioned paths after the hotels move on, and the sha256 in `state.json` makes sure it is the same build. When a
-site cannot be read, the job still writes and publishes what it has, then fails so the gap is visible.
+| Key        | Vendor name                                                | Example                                                               |
+| ---------- | ---------------------------------------------------------- | --------------------------------------------------------------------- |
+| `release`  | the release the names belong to                            | `148_classic-js-d45bb3b9dc94`                                         |
+| `classes`  | a top-level variable, to its name and folder in `src/code` | `"$0e": {"name": "NewNavigatorPreferencesParser", "dir": "game/..."}` |
+| `bindings` | a top-level variable that needs no folder                  | `"U": "__esm"`                                                        |
+| `members`  | a hashed member                                            | `"_r0003c7e81d7275": "hasBlockingWindow"`                             |
+| `ids`      | the hashed id of a class or function                       | `"_i001783fa47ae08": "SubmitRoomToCompetitionMessageComposer"`        |
+| `privates` | the private fields of a class                              | `"Ict": {"e": "socketDataListeners"}`                                 |
+| `locals`   | locals, by file, function and `<position>:<vendor name>`   | `"game/x/Y.js": {"Y.parse": {"0:e": "wrapper"}}`                      |
+
+## Workflows
+
+| Workflow    | When                                                                    | What it does                                                                |
+| ----------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `check`     | every push and pull request                                             | formatting and tests                                                        |
+| `update`    | every four hours when the variable `AUTO_UPDATE` is `true`, and by hand | the pull requests described above; needs the secret `OPENCLIENT_DEPLOY_KEY` |
+| `protocols` | every four hours, and by hand                                           | protocol files into gamedata; needs the secret `GAMEDATA_DEPLOY_KEY`        |
 
 ## License
 

@@ -1,5 +1,5 @@
 {
- "active": "148",
- "source": "https://images.habbo.com/habbo-clients/classic-electron/mac/prod/148_20efafeacd569b7fbff856cc8378213f/native-release.json",
- "sha256": "7e5f65ac4c089e3cf9785b6b0958e04f952406564ef5bde9d022a8195e800de1"
+  "release": "148_classic-js-d45bb3b9dc94",
+  "source": "https://images.habbo.com/habbo-clients/classic-electron/mac/prod/148_20efafeacd569b7fbff856cc8378213f/native-release.json",
+  "sha256": "7e5f65ac4c089e3cf9785b6b0958e04f952406564ef5bde9d022a8195e800de1"
 }

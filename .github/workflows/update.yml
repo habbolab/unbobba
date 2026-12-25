@@ -2,27 +2,18 @@ name: update
 
 on:
   schedule:
-    - cron: "17 */4 * * *"
+    - cron: '17 */4 * * *'
   workflow_dispatch:
     inputs:
       release:
-        description: A release number, or latest for the newest any site serves
-        default: latest
-      push:
-        description: Push the result
-        type: boolean
-        default: true
+        description: A release id, or nothing for the newest any site serves
 
 concurrency:
   group: update
   cancel-in-progress: false
 
 permissions:
-  contents: write
-
-env:
-  OC_REPO: ${{ github.workspace }}/openclient
-  NODE_OPTIONS: --max-old-space-size=6144
+  contents: read
 
 defaults:
   run:
@@ -32,57 +23,122 @@ jobs:
   update:
     if: github.event_name == 'workflow_dispatch' || vars.AUTO_UPDATE == 'true'
     runs-on: ubuntu-latest
+    env:
+      OC_REPO: ${{ github.workspace }}/openclient
+      NODE_OPTIONS: --max-old-space-size=6144
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      conflicts: ${{ steps.update.outputs.conflicts }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          persist-credentials: false
-      - uses: actions/setup-node@v5
+          ref: main
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
-      - uses: actions/checkout@v5
+      - name: See whether there is a release without a branch yet
+        id: plan
+        env:
+          WANTED: ${{ inputs.release }}
+        run: |
+          release=${WANTED:-$(node unbobba.mjs latest)}
+          [[ $release =~ ^[0-9]+_[A-Za-z0-9_-]+$ ]] || { echo "$release is not a release id"; exit 1; }
+          [ "$release" != "$(node -p "require('./state.json').release")" ] || { echo "main is on $release"; exit 0; }
+          has() { [ -n "$(git ls-remote --heads "$1" "habbo-$release")" ]; }
+          if has origin && has https://github.com/habbolab/openclient; then echo "habbo-$release is there"; exit 0; fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+      - if: steps.plan.outputs.release
+        run: npm test
+      - if: steps.plan.outputs.release
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: habbolab/openclient
           path: openclient
           persist-credentials: false
-      - run: node tools.mjs fetch
+      - if: steps.plan.outputs.release
+        run: node unbobba.mjs fetch
       - name: Update
+        if: steps.plan.outputs.release
         id: update
         env:
-          RELEASE: ${{ inputs.release || 'latest' }}
+          RELEASE: ${{ steps.plan.outputs.release }}
         run: |
-          node tools.mjs update "$RELEASE" | tee -a "$GITHUB_STEP_SUMMARY"
-          git diff --quiet state.json || echo "changed=true" >> "$GITHUB_OUTPUT"
-      - name: Prove
-        if: steps.update.outputs.changed
+          mkdir out
+          status=0
+          node unbobba.mjs update "$RELEASE" > out/report.txt || status=$?
+          cat out/report.txt
+          [ $status = 0 ] || [ $status = 2 ] || exit $status
+          [ $status = 0 ] || echo "conflicts=true" >> "$GITHUB_OUTPUT"
+      - name: Prove and test
+        if: steps.plan.outputs.release && !steps.update.outputs.conflicts
         run: |
-          node tools.mjs verify
-          node tools.mjs patches
-      - name: Test openclient
-        if: steps.update.outputs.changed
-        working-directory: openclient
-        run: |
+          node unbobba.mjs verify
+          { node unbobba.mjs unnamed || true; } | tail -1 >> out/report.txt
+          cd openclient
           npm ci
           node openclient.mjs types
           npm test
           npm run build
-      - name: List what still needs a name
-        if: steps.update.outputs.changed
-        run: node tools.mjs unnamed | tee -a "$GITHUB_STEP_SUMMARY" || true
-      - name: Push
-        if: steps.update.outputs.changed && (github.event_name == 'schedule' || inputs.push)
+      - name: Commit
+        if: steps.plan.outputs.release
         env:
-          OPENCLIENT_KEY: ${{ secrets.OPENCLIENT_DEPLOY_KEY }}
-          TOKEN: ${{ github.token }}
+          RELEASE: ${{ steps.plan.outputs.release }}
         run: |
-          release=$(node -p "require('./state.json').active")
-          commit() { git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Update to Habbo $release"; }
-          install -m 600 /dev/null "$RUNNER_TEMP/key"
-          printf '%s\n' "$OPENCLIENT_KEY" > "$RUNNER_TEMP/key"
-          (cd openclient && git add src types && commit)
+          commit() { git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Update to Habbo ${RELEASE%%_*}"; }
           git add names.json state.json && commit
-          GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
-            git -C openclient push git@github.com:habbolab/openclient.git HEAD:main
-          git push "https://x-access-token:$TOKEN@github.com/${{ github.repository }}.git" "HEAD:${{ github.ref_name }}"
+          git bundle create out/unbobba.bundle HEAD^..HEAD
+          cd openclient
+          git add src types && commit
+          git bundle create ../out/openclient.bundle HEAD^..HEAD
+      - if: steps.plan.outputs.release
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: update
+          path: out
+
+  # The keys are only here, where nothing that was downloaded runs.
+  propose:
+    needs: update
+    if: needs.update.outputs.release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      BRANCH: habbo-${{ needs.update.outputs.release }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: habbolab/openclient
+          path: openclient
+          fetch-depth: 0
+          ssh-key: ${{ secrets.OPENCLIENT_DEPLOY_KEY }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: update
+          path: out
+      - name: Push the branches that are missing
+        run: |
+          push() {
+            [ -z "$(git ls-remote --heads origin "$BRANCH")" ] || return 0
+            git fetch "$1" HEAD
+            git push origin "FETCH_HEAD:refs/heads/$BRANCH"
+          }
+          push "$PWD/out/unbobba.bundle"
+          (cd openclient && push "$GITHUB_WORKSPACE/out/openclient.bundle")
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFLICTS: ${{ needs.update.outputs.conflicts }}
+        run: |
+          [ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ] || exit 0
+          release=${BRANCH#habbo-}
+          { echo '```'; head -c 60000 out/report.txt; echo '```'; } > body.md
+          gh pr create --head "$BRANCH" --base main --title "Update to Habbo ${release%%_*}" --body-file body.md
+          [ -z "$CONFLICTS" ] || { gh label create conflicts --force && gh pr edit "$BRANCH" --add-label conflicts; }
