@@ -1,6 +1,6 @@
-# openclient-tools
+# unbobba
 
-The tools behind [openclient](https://github.com/habbolab/openclient). They turn Habbo's bundled HTML5 client into
+Habbo scrambles its client; this makes it readable again. The tools behind [openclient](https://github.com/habbolab/openclient). They turn Habbo's bundled HTML5 client into
 openclient's readable source tree, prove that tree compiles back to the vendor's program, carry the source and its
 names to each new Habbo release, and write the protocol files the [gamedata copy](https://github.com/habbolab/gamedata)
 publishes.
