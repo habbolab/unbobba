@@ -5,3 +5,4 @@ vendor/
 .data/
 openclient/
 gamedata/
+state.json
