@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -18,7 +19,7 @@ const ICONS = [
   [join(client, 'extensions/settings/icon.png'), 'toolbar-com/icon_pixel_3.png', 'navy'],
   [join(client, 'extensions/start/icon.png'), 'navigator-com/create_room.png', 'green'],
   [join(client, 'extensions/packets/icon.png'), 'window-manager-com/me_menu_me_mail.png', 'orange'],
-  [join(client, 'extensions/admin/icon.png'), 'window-manager-com/bottom_bar_buildersclub.png', 'purple'],
+  [join(store, 'extensions/admin-mode/icon.png'), 'window-manager-com/bottom_bar_buildersclub.png', 'purple'],
   [join(store, 'extensions/chatlog/icon.png'), 'window-manager-com/messenger_notification_icon.png', 'yellow'],
   [join(store, 'extensions/auto-greet/icon.png'), 'window-manager-com/word_quiz_thum_up_big.png', 'teal'],
   [join(store, 'extensions/room-export/icon.png'), 'window-manager-com/vault_earnings_icon_levelprogression.png', 'blue'],
@@ -97,7 +98,7 @@ const NAV = [
   ['log', 'window-manager-com/tools_file_icon.png', 'blue'],
   ['send', 'catalog-com/ctlg_arrow_next.png', 'orange'],
   ['repeat', 'window-manager-com/help_chat_review_decision_waiting_1.png', 'teal'],
-].map(([name, glyph, color]) => [join('/tmp', `nav-${name}.png`), glyph, color, 22]);
+].map(([name, glyph, color]) => [join(tmpdir(), `nav-${name}.png`), glyph, color, 22]);
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const page = await browser.newPage();

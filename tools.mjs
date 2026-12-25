@@ -18,8 +18,8 @@ const PARTS = ['code', 'assets', 'include'];
 const USAGE = `usage: node tools.mjs <command>     (works on the repository in OC_REPO, else ../openclient)
   verify                                     prove the import of the vendor release is the vendor's program; list what src/ changes
   patches                                    list the patches marked in src/code
-  update <release> [--via <r>,<r>,…]         merge vendor release vendor/<release> into src/, or with public the one
-                                             www.habbo.com runs; names are carried through each release of --via in turn
+  update <release> [--via <r>,<r>,…]         merge vendor release vendor/<release> into src/, or with latest the newest
+                                             any site serves; names are carried through each release of --via in turn
                                              (each in vendor/<r>), the merge is one; exits 2 on conflicts
          [--dry-run]                         merge into a copy in .data/dry-run and change nothing
          [--force]                           run on a src/ with uncommitted changes
@@ -140,17 +140,17 @@ function uncommitted(cwd, paths) {
   return result.status === 0 ? result.stdout.trim() : `${cwd} is not a git checkout`;
 }
 
-async function publicRelease() {
-  const { PUBLIC_SITE, liveReleases } = await import('./lib/fetch.mjs');
-  const { [PUBLIC_SITE]: id } = await liveReleases([PUBLIC_SITE], fail);
-  const major = id.split('_')[0];
-  if (Number(major) < Number(state.active)) return state.active;
-  if (releaseIdOf(vendor(major)) !== id) console.log(`note: ${PUBLIC_SITE} runs ${id}, vendor/${major} holds ${releaseIdOf(vendor(major))}`);
-  return major;
+// The newest release any site serves. The sandbox runs ahead of the hotels, so it is the first to have one.
+async function latestRelease() {
+  const { liveReleases } = await import('./lib/fetch.mjs');
+  const live = Object.values(await liveReleases(undefined, (message) => console.log(`warning: ${message}`)));
+  if (!live.length) fail('no site could be read');
+  const major = Math.max(Number(state.active), ...live.map((id) => Number(id.split('_')[0])));
+  return String(major);
 }
 
 async function update() {
-  const release = operand === 'public' ? await publicRelease() : operand;
+  const release = operand === 'latest' ? await latestRelease() : operand;
   if (release === String(state.active)) return console.log(`src/ is on release ${release} already`);
   const { update: updateTree } = await import('./lib/update.mjs');
   const target = vendor(release);

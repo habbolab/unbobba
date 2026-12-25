@@ -70,7 +70,7 @@ The tools work on an openclient checkout next to this one (`../openclient`). Two
 |---|---|
 | `node tools.mjs verify` | imports the active release, proves it compiles back to the vendor's program and bundles, and lists what `src/` changes against it |
 | `node tools.mjs patches` | lists the patches marked in `src/code` |
-| `node tools.mjs update <n> [--via <a>,<b>] [--dry-run] [--force]` | moves `src/`, `names.json` and `state.json` to release `<n>`, or with `public` to the one www.habbo.com runs; exits with 2 on conflicts |
+| `node tools.mjs update <n> [--via <a>,<b>] [--dry-run] [--force]` | moves `src/`, `names.json` and `state.json` to release `<n>`, or with `latest` to the newest any site serves; exits with 2 on conflicts |
 | `node tools.mjs import <n> --out <dir> [--names <file>]` | writes release `<n>` as an untouched source tree |
 | `node tools.mjs names <proposal.json>` | takes proposed names into `names.json` and renames them in `src/` |
 | `node tools.mjs locals <path>… [--as3 <dir>]` | names the locals in `src/code/<path>` that have no name yet, from the code itself |
@@ -117,8 +117,11 @@ To undo an update before committing: `git restore src` in openclient and `git re
 | Workflow | When | What it does |
 |---|---|---|
 | `check` | every push and pull request | `npm ci` and `npm test` |
-| `update` | by hand, and every four hours when the repository variable `AUTO_UPDATE` is `true` | `fetch`, `update public`, `verify`, and openclient's tests and build; pushes both repositories when all of it passes, with the `OPENCLIENT_DEPLOY_KEY` deploy key |
+| `update` | by hand, and every four hours when the repository variable `AUTO_UPDATE` is `true` | `fetch`, `update latest`, `verify`, and openclient's tests and build; pushes both repositories when all of it passes, with the `OPENCLIENT_DEPLOY_KEY` deploy key |
 | `protocols` | every four hours, and by hand | tests, `fetch`, then `protocols` into a checkout of habbolab/gamedata, and pushes any change with the `GAMEDATA_DEPLOY_KEY` deploy key |
+
+The sandbox gets a release before the hotels do. openclient speaks each hotel's own release with a protocol file, so it can
+be ahead of them.
 
 The update job stops at the first conflict or failing test and pushes nothing. Its summary lists what still needs a name;
 the client works without those names.
