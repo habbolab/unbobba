@@ -55,6 +55,7 @@ jobs:
           git add protocols releases.json
           git diff --cached --quiet && exit 0
           git -c user.name='habbolab[bot]' -c user.email='373552658+habbolab[bot]@users.noreply.github.com' commit -q -m "Protocols $(date -u +%Y-%m-%d)"
+          git pull -q --rebase origin main
           git push "https://x-access-token:$TOKEN@github.com/habbolab/gamedata" HEAD:main
       - name: Fail when a site or a release could not be read
         if: steps.fetch.outcome == 'failure' || steps.protocols.outcome == 'failure'
